@@ -48,10 +48,12 @@ def get_json(path: str, params: Optional[dict] = None, use_cache: bool = True) -
         r = _session().get(OPENALEX + path, params=params, timeout=30)
     except requests.RequestException:
         return None
-    if r.status_code == 404:
+    if r.status_code != 200:
         return None
-    r.raise_for_status()
-    data = r.json()
+    try:
+        data = r.json()
+    except ValueError:
+        return None
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(data))
     return data
