@@ -36,7 +36,14 @@ export interface VerdictChange {
 export interface Result {
   filename: string; model: string; extracted: Extracted; works: Work[]; judgments: Judgment[];
   recommendations: ClaimRecommendations[]; changes: VerdictChange[]; compared_with?: string | null;
+  strictness?: Strictness;
 }
+export type Strictness = "standard" | "lenient";
+export const STRICTNESS_KO: Record<Strictness, string> = { standard: "표준", lenient: "관대" };
+export const STRICTNESS_HELP: Record<Strictness, string> = {
+  standard: "표본, 분야, 인과 강도가 실질적으로 다르면 부분 지지로 판정합니다.",
+  lenient: "핵심 방향이 맞으면 지지로 판정하고, 범위 차이는 한계와 경고로 알려줍니다.",
+};
 export interface Metrics {
   has_citations: boolean; n_cited_claims: number; n_judgeable_claims: number; n_supported_claims: number;
   support_rate: number | null; show_rate: boolean; coverage: number; verdict_dist: Record<Verdict, number>;
