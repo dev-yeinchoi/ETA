@@ -76,3 +76,54 @@ def test_fetch_sample_references():
     for k in ["zhang|2020", "bansal|2021", "poursabzisangdeh|2021"]:
         assert works[k].status == "ok" and works[k].pdf_path and works[k].version == "arxiv"
     assert works["kunkel|2019"].status == "no_oa"
+
+
+def test_numbered_citations_and_ranges():
+    from eta.extract import ref_key
+    cs = find_citations("감정 기반 추천이 늘고 있다[4, 5]. 한계가 있다[6-8].")
+    assert [c.raw for c in cs] == ["[4]", "[5]", "[6]", "[7]", "[8]"]
+    assert ref_key(cs[0].author, cs[0].year) == "num|4"
+    assert find_citations("Huang et al.(2024)은 지적했다.")[0].author == "Huang"
+
+
+def test_numbered_reference_parsing():
+    r = parse_reference('[2] Y. Zhang, Q. V. Liao, and R. K. E. Bellamy, "Effect of confidence and explanation on '
+                        'accuracy and trust calibration in AI-assisted decision making," in Proc. FAT*, 2020, pp. 295-305.')
+    assert r.key == "num|2" and r.first_author == "Zhang" and r.year == "2020"
+    assert r.title.startswith("Effect of confidence and explanation")
+    r = parse_reference("[1] 홍길동, “맞춤형 AI 동향,” 한국정보과학회지, vol. 3, pp. 1-5, 2024.")
+    assert r.first_author == "홍길동" and r.title == "맞춤형 AI 동향" and r.year == "2024"
+
+
+def test_split_numbered_reference_list_merged_in_one_paragraph():
+    from eta.extract import _split_reference_blocks
+    parts = _split_reference_blocks(['[1] A, "T one," 2020. [2] B, "T two," 2021.', '[3] C, "T three," 2022.'])
+    assert [p[:3] for p in parts] == ["[1]", "[2]", "[3]"]
+
+
+def test_korean_sentence_split_without_spaces():
+    s = split_sentences("관심이증가하고있다[1].특히음악은중요하다.")
+    assert s == ["관심이증가하고있다[1].", "특히음악은중요하다."]
+
+
+def test_two_column_pdf_with_headers(tmp_path):
+    import pymupdf
+    doc = pymupdf.open()
+    for n in (1, 2):
+        pg = doc.new_page(width=595, height=842)
+        pg.insert_text((150, 30), "학술대회 논문집 제29권", fontname="korea", fontsize=8)
+        pg.insert_text((290, 820), f"- {n} -", fontname="korea", fontsize=8)
+        if n == 1:
+            y = 80
+            for line in ["1. 서론", "맞춤형 인공지능에 대한", "관심이 증가하고 있다[1]."]:
+                pg.insert_text((40, y), line, fontname="korea", fontsize=9); y += 12
+            y = 80
+            for line in ["참고문헌", '[1] Y. Zhang, "Effect of', 'confidence," 2020.']:
+                pg.insert_text((310, y), line, fontname="korea", fontsize=9); y += 12
+    f = tmp_path / "p.pdf"
+    doc.save(f)
+    ex = extract(f)
+    texts = [s.text for s in ex.sentences]
+    assert not any("학술대회" in t or t.startswith("-") for t in texts)      # 머리말·쪽번호 제거
+    assert any(t.startswith("맞춤형") and t.endswith("있다[1].") for t in texts)   # 줄을 이어 한 문장으로
+    assert [r.key for r in ex.references] == ["num|1"] and ex.references[0].first_author == "Zhang"

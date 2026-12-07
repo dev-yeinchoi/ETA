@@ -154,7 +154,7 @@ export default function Dashboard({ result, onChange }: { result: Result; onChan
                 <tr key={pairKey(j)} className={`clickable${current && pairKey(current) === pairKey(j) ? " selected" : ""}`} onClick={() => setSel(pairKey(j))}>
                   <td className="small nowrap">{j.section}</td>
                   <td>{j.claim_text.length > 72 ? j.claim_text.slice(0, 72) + "…" : j.claim_text}</td>
-                  <td className="small nowrap">{j.citation.author} ({j.citation.year})</td>
+                  <td className="small nowrap">{j.citation.raw}</td>
                   <td><Pill v={j.verdict} confirmed={j.user_confirmed} /></td>
                   <td className="small">
                     {[...j.overclaim_flags.map((f) => FLAG_SHORT[f] ?? f),
