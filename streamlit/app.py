@@ -14,7 +14,7 @@ import streamlit as st
 from dotenv import load_dotenv
 
 load_dotenv()
-for _k in ("GEMINI_API_KEY", "GEMINI_MODEL", "OPENALEX_EMAIL"):
+for _k in ("LLM_PROVIDER", "GEMINI_API_KEY", "GEMINI_MODEL", "ANTHROPIC_API_KEY", "CLAUDE_MODEL", "OPENAI_API_KEY", "OPENAI_MODEL", "OPENALEX_EMAIL"):
     try:
         if not os.environ.get(_k) and _k in st.secrets:
             os.environ[_k] = str(st.secrets[_k])
@@ -53,7 +53,7 @@ def pill(verdict: str, confirmed: bool = True) -> str:
 def run_analysis(main_file, prev_file, do_recommend: bool) -> Result | None:
     llm = get_llm()
     if llm is None:
-        st.error("GEMINI_API_KEY가 설정되지 않았습니다. 왼쪽에서 저장된 결과를 불러오거나 키를 설정하세요.")
+        st.error("판정 모델 API 키가 설정되지 않았습니다. 왼쪽에서 저장된 결과를 불러오거나 키를 설정하세요.")
         return None
     bar = st.progress(0.0, text="시작하는 중")
 
@@ -308,9 +308,8 @@ st.caption("내 논문 파일 하나로, 인용이 지금의 주장을 원문으
 
 with st.sidebar:
     st.header("설정")
-    llm_ready = bool(os.environ.get("GEMINI_API_KEY"))
-    st.markdown(("✅ Gemini 키 설정됨" if llm_ready else "⚠️ Gemini 키 없음 — 저장된 결과만 볼 수 있습니다")
-                + f"  \n모델: `{os.environ.get('GEMINI_MODEL') or 'gemini-3.5-flash'}`")
+    _llm = get_llm()
+    st.markdown((f"✅ 판정 모델 `{_llm.model}`" if _llm else "⚠️ 판정 모델 키 없음 — 저장된 결과만 볼 수 있습니다"))
     st.header("저장된 결과")
     saved = list_saved_results()
     if saved:

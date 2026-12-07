@@ -42,7 +42,9 @@ export function refKey(author: string, year: string): string {
   return `${name}|${year}`;
 }
 
-export async function health(): Promise<{ llm: boolean; model: string } | null> {
+export type Health = { llm: boolean; provider: string; model: string; available: string[] };
+
+export async function health(): Promise<Health | null> {
   try {
     const r = await fetch("/api/py/health");
     return r.ok ? r.json() : null;

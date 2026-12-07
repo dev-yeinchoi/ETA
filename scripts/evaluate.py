@@ -1,11 +1,13 @@
 """평가셋 채점 (PRD '성공 기준과 평가셋').
 
 사용:
-  python scripts/evaluate.py                    # data/samples의 v1·v2를 분석하고 data/gold.csv로 채점
+  python scripts/evaluate.py                    # LLM_PROVIDER 모델로 data/samples의 v1·v2를 분석하고 data/gold.csv로 채점
+  python scripts/evaluate.py --provider claude  # 공급자 지정 (gemini | claude | openai)
+  python scripts/evaluate.py --provider all     # 키가 있는 공급자를 모두 돌려 한 표로 비교
   python scripts/evaluate.py --rerun            # 캐시 없이 한 번 더 돌려 재실행 일치도 확인
   python scripts/evaluate.py --save             # 결과를 data/results/와 public/results/에 저장 (데모 대비책용)
 
-GEMINI_API_KEY가 필요하다.
+고른 공급자의 API 키(.env)가 필요하다.
 """
 from __future__ import annotations
 
@@ -21,7 +23,7 @@ sys.path.insert(0, str(ROOT))
 from dotenv import load_dotenv  # noqa: E402
 
 from eta.extract import norm_name  # noqa: E402
-from eta.llm import get_llm  # noqa: E402
+from eta.llm import available_providers, get_llm  # noqa: E402
 from eta.pipeline import analyze, save_result  # noqa: E402
 from eta.rules import VERDICTS  # noqa: E402
 
@@ -65,22 +67,18 @@ def score(results: dict, gold: list[dict]) -> dict:
                 first_try=(sum(1 for j in tried if j.first_try_verified), len(tried)))
 
 
-def main() -> None:
-    load_dotenv(ROOT / ".env")
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--rerun", action="store_true")
-    ap.add_argument("--save", action="store_true")
-    args = ap.parse_args()
-    llm = get_llm()
+def run_one(provider: str, rerun: bool, save: bool) -> dict:
+    llm = get_llm(provider)
     if llm is None:
-        sys.exit("GEMINI_API_KEY가 없습니다. .env에 넣어 주세요.")
-
+        sys.exit(f"{provider} API 키가 없습니다. .env에 넣어 주세요.")
+    print(f"\n===== {provider} · {llm.model} =====")
     s = ROOT / "data" / "samples"
     say = lambda m, f: print(f"  [{f:4.0%}] {m}", flush=True)  # noqa: E731
-    print("v1 분석"); v1 = analyze(s / "draft_v1.docx", llm, progress=say, recommend=args.save)
-    print("v2 분석"); v2 = analyze(s / "draft_v2.docx", llm, progress=say, previous=v1, recommend=args.save)
+    print("v1 분석"); v1 = analyze(s / "draft_v1.docx", llm, progress=say, recommend=save)
+    print("v2 분석"); v2 = analyze(s / "draft_v2.docx", llm, progress=say, previous=v1, recommend=save)
     results = {"v1": v1, "v2": v2}
     sc = score(results, load_gold())
+    sc["provider"], sc["model"] = provider, llm.model
 
     print("\n쌍별 결과 (pair, 정답, 도구, 페이지, 경고)")
     for r in sc["rows"]:
@@ -98,17 +96,18 @@ def main() -> None:
     for e in VERDICTS:
         print(f"{e[:11]:>11} " + " ".join(f"{sc['confusion'][(e, g)]:>9}" for g in cols))
 
-    if args.rerun:
+    sc["rerun"] = None
+    if rerun:
         print("\n캐시 없이 다시 실행해 재현성 확인")
         v2b = analyze(s / "draft_v2.docx", llm, recommend=False, use_cache=False)
         a = {(j.claim_id, j.ref_key): j.verdict for j in v2.judgments}
         b = {(j.claim_id, j.ref_key): j.verdict for j in v2b.judgments}
-        same = sum(1 for k in a if a[k] == b.get(k))
-        print(f"재실행 일치: {same}/{len(a)}")
+        sc["rerun"] = (sum(1 for k in a if a[k] == b.get(k)), len(a))
+        print(f"재실행 일치: {sc['rerun'][0]}/{sc['rerun'][1]}")
 
-    if args.save:
-        nocite = analyze(s / "draft_nocite.docx", llm, progress=say)
+    if save:
         import json
+        nocite = analyze(s / "draft_nocite.docx", llm, progress=say)
         public = ROOT / "public" / "results"
         public.mkdir(parents=True, exist_ok=True)
         index = []
@@ -119,6 +118,34 @@ def main() -> None:
             index.append({"file": f"{name}.json", "label": label})
         (public / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1))
         print("화면용 저장:", public)
+    return sc
+
+
+def main() -> None:
+    load_dotenv(ROOT / ".env")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--provider", default=None, help="gemini | claude | openai | all (기본: LLM_PROVIDER)")
+    ap.add_argument("--rerun", action="store_true")
+    ap.add_argument("--save", action="store_true", help="데모 대비책 결과 저장 (공급자 하나일 때만)")
+    args = ap.parse_args()
+
+    if args.provider == "all":
+        providers = available_providers()
+        if not providers:
+            sys.exit("API 키가 하나도 없습니다.")
+        scores = [run_one(p, args.rerun, False) for p in providers]
+        print("\n===== 공급자 비교 =====")
+        print(f"{'공급자':<8} {'모델':<22} {'일치':>6} {'위험오류':>8} {'페이지':>7} {'과장탐지':>8} {'구절1회':>8} {'재실행':>7}")
+        for sc in scores:
+            rr = f"{sc['rerun'][0]}/{sc['rerun'][1]}" if sc["rerun"] else "-"
+            print(f"{sc['provider']:<8} {sc['model']:<22} {sc['agree']:>3}/{sc['total']:<2} {sc['risky']:>8} "
+                  f"{sc['page'][0]:>3}/{sc['page'][1]:<3} {sc['flags'][0]:>4}/{sc['flags'][1]:<3} "
+                  f"{sc['first_try'][0]:>4}/{sc['first_try'][1]:<3} {rr:>7}")
+        print("\n고르는 순서: 위험 오류가 가장 적은 모델 → 판정 일치 → 구절 첫 시도 통과율.")
+        return
+
+    from eta.llm import provider_name
+    run_one(args.provider or provider_name(), args.rerun, args.save)
 
 
 if __name__ == "__main__":
