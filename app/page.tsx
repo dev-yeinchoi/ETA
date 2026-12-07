@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import Dashboard from "./Dashboard";
-import { analyze, health, type Health, type Step } from "@/lib/run";
+import { deleteHistory, listHistory, loadHistory, saveHistory, type HistoryItem } from "@/lib/history";
+import { downloadReport } from "@/lib/report";
+import { analyze, health, metrics, type Health, type Step } from "@/lib/run";
 import type { Result } from "@/lib/types";
 
 const STEPS: { key: Step; label: string }[] = [
@@ -12,14 +14,11 @@ const STEPS: { key: Step; label: string }[] = [
   { key: "recommend", label: "보강할 논문 찾기" },
 ];
 const ACCEPT = ".pdf,.docx";
+type View = "home" | "history" | "result";
 
-function okFile(f: File | undefined | null): f is File {
-  return !!f && /\.(pdf|docx)$/i.test(f.name);
-}
+const okFile = (f: File | undefined | null): f is File => !!f && /\.(pdf|docx)$/i.test(f.name);
 
-function DropZone({ file, onFile, small, title, hint }: {
-  file: File | null; onFile: (f: File) => void; small?: boolean; title: string; hint: string;
-}) {
+function DropZone({ file, onFile }: { file: File | null; onFile: (f: File) => void }) {
   const [over, setOver] = useState(false);
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
@@ -28,48 +27,65 @@ function DropZone({ file, onFile, small, title, hint }: {
     if (okFile(f)) onFile(f);
   };
   return (
-    <label className={`drop${small ? " small" : ""}${over ? " over" : ""}${file ? " has" : ""}`}
+    <label className={`drop${over ? " over" : ""}${file ? " has" : ""}`}
       onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={onDrop}>
-      {!small && <div className="ic">{file ? "📄" : "⬆"}</div>}
-      <div className="t">{file ? file.name : title}</div>
-      <div className="s">{file ? "다른 파일로 바꾸려면 클릭하세요" : hint}</div>
+      <div className="ic">{file ? "📄" : "⬆"}</div>
+      <div className="t">{file ? file.name : "논문 파일을 끌어다 놓거나 클릭해서 고르세요"}</div>
+      <div className="s">{file ? "다른 파일로 바꾸려면 클릭하세요" : "PDF 또는 Word(.docx)"}</div>
       <input type="file" accept={ACCEPT} onChange={(e) => { const f = e.target.files?.[0]; if (okFile(f)) onFile(f); }} />
     </label>
   );
 }
 
+const fmtDate = (iso: string) => new Date(iso).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
 export default function Home() {
+  const [view, setView] = useState<View>("home");
   const [file, setFile] = useState<File | null>(null);
-  const [prevFile, setPrevFile] = useState<File | null>(null);
-  const [showPrev, setShowPrev] = useState(false);
   const [recommend, setRecommend] = useState(true);
   const [running, setRunning] = useState(false);
-  const [stage, setStage] = useState<{ step: Step; text: string; frac: number; prev: boolean } | null>(null);
+  const [stage, setStage] = useState<{ step: Step; text: string; frac: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
+  const [historyId, setHistoryId] = useState<string | null>(null);
+  const [history, setHistory] = useState<HistoryItem[]>([]);
   const [api, setApi] = useState<Health | null | undefined>(undefined);
-  const started = useRef(0);
+  const [busyReport, setBusyReport] = useState(false);
+  const skipSave = useRef(false);
 
-  useEffect(() => { health().then(setApi); }, []);
+  useEffect(() => { health().then(setApi); setHistory(listHistory()); }, []);
   useEffect(() => {
     // 개발 중 화면 확인용: 저장한 결과를 바로 띄운다 (배포 빌드에는 들어가지 않음)
-    if (process.env.NODE_ENV === "development") (window as unknown as { __etaLoad: (r: Result) => void }).__etaLoad = setResult;
+    if (process.env.NODE_ENV === "development") {
+      (window as unknown as { __etaLoad: (r: Result) => void }).__etaLoad = (r) => {
+        const id = saveHistory(r);
+        skipSave.current = true;
+        setHistoryId(id);
+        setResult(r);
+        setHistory(listHistory());
+        setView("result");
+      };
+    }
   }, []);
+  // 확인 표시처럼 결과가 바뀌면 기록에도 반영한다
+  useEffect(() => {
+    if (!result || !historyId) return;
+    if (skipSave.current) { skipSave.current = false; return; }
+    saveHistory(result, historyId);
+  }, [result, historyId]);
 
   async function run() {
     if (!file) return;
     setRunning(true);
     setError(null);
-    started.current = Date.now();
     try {
-      let previous: Result | null = null;
-      if (prevFile) {
-        previous = await analyze(prevFile, { recommend: false },
-          (t, d, n, s) => setStage({ step: s ?? "extract", text: t, frac: n ? d / n : 0, prev: true }));
-      }
-      const res = await analyze(file, { recommend, previous },
-        (t, d, n, s) => setStage({ step: s ?? "extract", text: t, frac: n ? d / n : 0, prev: false }));
+      const res = await analyze(file, { recommend }, (t, d, n, s) => setStage({ step: s ?? "extract", text: t, frac: n ? d / n : 0 }));
+      const id = saveHistory(res);
+      skipSave.current = true;
+      setHistoryId(id);
       setResult(res);
+      setHistory(listHistory());
+      setView("result");
       window.scrollTo({ top: 0 });
     } catch (e) {
       setError((e as Error).message);
@@ -79,87 +95,125 @@ export default function Home() {
     }
   }
 
-  function reset() {
+  function newAnalysis() {
     setResult(null);
+    setHistoryId(null);
     setFile(null);
-    setPrevFile(null);
-    setShowPrev(false);
     setError(null);
+    setView("home");
   }
 
-  function download() {
+  function openHistory(id: string) {
+    const r = loadHistory(id);
+    if (!r) { setError("이 기록을 불러오지 못했습니다."); return; }
+    skipSave.current = true;
+    setHistoryId(id);
+    setResult(r);
+    setView("result");
+    window.scrollTo({ top: 0 });
+  }
+
+  async function report() {
     if (!result) return;
-    const blob = new Blob([JSON.stringify(result, null, 1)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = result.filename.replace(/\.[^.]+$/, "") + ".eta.json";
-    a.click();
+    setBusyReport(true);
+    try { downloadReport(result, await metrics(result)); } catch (e) { setError((e as Error).message); } finally { setBusyReport(false); }
   }
 
   const status = api === undefined ? null : api === null
     ? <span className="chip-status bad">분석 서버 연결 안 됨</span>
     : api.llm ? <span className="chip-status">판정 모델 {api.model}</span>
       : <span className="chip-status bad">{api.provider} API 키 없음</span>;
-
-  const stepIndex = stage ? STEPS.findIndex((s) => s.key === stage.step) : -1;
+  const steps = STEPS.filter((s) => recommend || s.key !== "recommend");
+  const stepIndex = stage ? steps.findIndex((s) => s.key === stage.step) : -1;
 
   return (
     <>
       <div className="topbar">
         <div className="in">
-          <div className="brand">ETA<small>내 논문의 인용이 주장을 뒷받침하는지 확인합니다</small></div>
+          <button className="brand linkish" onClick={() => { if (!running) setView(result ? "result" : "home"); }}>
+            ETA<small>내 논문의 인용이 주장을 뒷받침하는지 확인합니다</small>
+          </button>
           <div className="file">
-            {result && <span className="fname" title={result.filename}>{result.filename}</span>}
-            {result && <button className="btn sm" onClick={download}>결과 내려받기</button>}
-            {result && <button className="btn sm primary" onClick={reset}>다른 논문 분석</button>}
+            {view === "result" && result && <span className="fname" title={result.filename}>{result.filename}</span>}
+            {view === "result" && result && <button className="btn sm" onClick={report} disabled={busyReport}>{busyReport ? "만드는 중" : "보고서 내려받기"}</button>}
+            {!running && <button className={`btn sm${view === "history" ? " on" : ""}`} onClick={() => { setHistory(listHistory()); setView("history"); }}>기록{history.length ? ` ${history.length}` : ""}</button>}
+            {!running && view !== "home" && <button className="btn sm primary" onClick={newAnalysis}>새 분석</button>}
             {status}
           </div>
         </div>
       </div>
 
       <main className="wrap">
-        {!result && !running && (
+        {view === "home" && !running && (
           <section className="hero">
             <h1>내 논문을 올려 주세요</h1>
             <p className="sub">인용마다 원문을 찾아 주장을 뒷받침하는지 판정하고, 근거가 약한 주장에는 논문을 추천합니다.</p>
-            <DropZone file={file} onFile={setFile} title="논문 파일을 끌어다 놓거나 클릭해서 고르세요" hint="PDF 또는 Word(.docx)" />
-            {showPrev && (
-              <DropZone small file={prevFile} onFile={setPrevFile} title="이전 버전 파일" hint="고친 문장에서 판정이 어떻게 바뀌었는지 보여줍니다" />
-            )}
-            <div className="opts">
-              {!showPrev
-                ? <button className="linkbtn" onClick={() => setShowPrev(true)}>+ 이전 버전과 비교하기</button>
-                : <button className="linkbtn" onClick={() => { setShowPrev(false); setPrevFile(null); }}>이전 버전 비교 빼기</button>}
+            <DropZone file={file} onFile={setFile} />
+            <div className="opts" style={{ justifyContent: "flex-end" }}>
               <label><input type="checkbox" checked={recommend} onChange={(e) => setRecommend(e.target.checked)} /> 보강할 논문 추천받기</label>
             </div>
             <div className="go">
               <button className="btn primary" disabled={!file || !api?.llm} onClick={run}>분석 시작</button>
             </div>
             {error && <div className="error">{error}</div>}
+            {history.length > 0 && (
+              <div className="recent">
+                <div className="meta">최근 분석</div>
+                {history.slice(0, 3).map((h) => (
+                  <button key={h.id} className="recent-item" onClick={() => openHistory(h.id)}>
+                    <span className="fname">{h.filename}</span><span className="meta">{fmtDate(h.at)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </section>
         )}
 
         {running && (
           <section className="progress-card">
-            <h2>{stage?.prev ? "이전 버전을 먼저 읽고 있어요" : "분석하고 있어요"}</h2>
+            <h2>분석하고 있어요</h2>
             <div className="meta">논문 길이와 인용 수에 따라 1분에서 5분 정도 걸립니다.</div>
             <ul className="steps">
-              {STEPS.filter((s) => recommend || s.key !== "recommend").map((s, i) => {
-                const cls = stage?.prev ? "" : i < stepIndex ? "done" : i === stepIndex ? "now" : "";
+              {steps.map((s, i) => {
+                const cls = i < stepIndex ? "done" : i === stepIndex ? "now" : "";
+                const count = stage?.text.match(/\d+\/\d+$/)?.[0];
                 return (
                   <li key={s.key} className={cls}>
                     <span className="dot">{cls === "done" ? "✓" : ""}</span>
                     {s.label}
-                    {cls === "now" && stage && <span className="meta" style={{ marginLeft: "auto", marginTop: 0 }}>{stage.text.replace(/^.*?(\d+\/\d+)$/, "$1")}</span>}
+                    {cls === "now" && count && <span className="meta" style={{ marginLeft: "auto", marginTop: 0 }}>{count}</span>}
                   </li>
                 );
               })}
             </ul>
-            <div className="bar"><div style={{ width: `${Math.round(((stage?.prev ? 0 : Math.max(stepIndex, 0)) + (stage?.frac ?? 0)) / (recommend ? 4 : 3) * 100)}%` }} /></div>
+            <div className="bar"><div style={{ width: `${Math.round(((Math.max(stepIndex, 0) + (stage?.frac ?? 0)) / steps.length) * 100)}%` }} /></div>
           </section>
         )}
 
-        {result && <Dashboard result={result} onChange={setResult} />}
+        {view === "history" && !running && (
+          <section>
+            <h2 className="pagetitle">분석 기록</h2>
+            <p className="sectionnote">이 브라우저에 저장된 분석 결과입니다. 다른 컴퓨터나 브라우저에서는 보이지 않고, 최근 20개까지 남습니다.</p>
+            {history.length === 0 && <div className="card empty">아직 분석 기록이 없습니다.</div>}
+            <div className="hist">
+              {history.map((h) => (
+                <div className="hist-item" key={h.id}>
+                  <button className="hist-main" onClick={() => openHistory(h.id)}>
+                    <div className="fname">{h.filename}</div>
+                    <div className="meta">{fmtDate(h.at)} · {h.model}</div>
+                    <div className="hist-stats">
+                      <span><b>{h.supported}</b>/{h.judged} 주장 지지</span>
+                      <span>인용 {h.pairs}쌍</span>
+                    </div>
+                  </button>
+                  <button className="btn ghost sm" onClick={() => { deleteHistory(h.id); setHistory(listHistory()); if (h.id === historyId) newAnalysis(); }}>삭제</button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {view === "result" && result && !running && <Dashboard result={result} onChange={setResult} />}
       </main>
     </>
   );
