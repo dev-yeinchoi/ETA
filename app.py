@@ -6,7 +6,6 @@ import os
 import tempfile
 from pathlib import Path
 
-import altair as alt
 import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
@@ -117,20 +116,22 @@ def render_metrics(m: dict) -> None:
 
 
 def render_sections(m: dict) -> None:
-    rows = [{"섹션": sec, "판정": VERDICT_KO[v], "쌍": n, "_v": v}
-            for sec, dist in m["section_dist"].items() for v, n in dist.items() if n]
-    if not rows:
+    """섹션마다 판정 분포를 누적 막대로 (HTML로 그려 렌더링 환경에 상관없이 보이게)."""
+    if not m["section_dist"]:
         return
-    df = pd.DataFrame(rows)
-    chart = alt.Chart(df).mark_bar().encode(
-        y=alt.Y("섹션:N", sort=None, title=None),
-        x=alt.X("sum(쌍):Q", title="주장–인용 쌍 수"),
-        color=alt.Color("판정:N", scale=alt.Scale(domain=[VERDICT_KO[v] for v in VERDICTS],
-                                                 range=[COLORS[v] for v in VERDICTS]), legend=alt.Legend(orient="bottom")),
-        order=alt.Order("_v:N"),
-        tooltip=["섹션", "판정", "쌍"],
-    ).properties(height=max(80, 44 * df["섹션"].nunique()))
-    st.altair_chart(chart, width="stretch")
+    rows = []
+    for sec, dist in m["section_dist"].items():
+        total = sum(dist.values()) or 1
+        segs = "".join(
+            f"<div title='{VERDICT_KO[v]} {dist[v]}' style='width:{100 * dist[v] / total:.2f}%;background:{COLORS[v]};"
+            f"color:white;font-size:0.8em;text-align:center;line-height:26px;overflow:hidden'>{dist[v]}</div>"
+            for v in VERDICTS if dist.get(v))
+        rows.append(f"<div style='display:flex;align-items:center;gap:12px;margin:6px 0'>"
+                    f"<div style='width:180px;font-size:0.9em'>{sec}</div>"
+                    f"<div style='flex:1;display:flex;height:26px;border-radius:6px;overflow:hidden'>{segs}</div>"
+                    f"<div style='width:60px;font-size:0.85em;color:#666'>{total}쌍</div></div>")
+    legend = " ".join(pill(v) for v in VERDICTS)
+    st.markdown("".join(rows) + f"<div style='margin-top:6px'>{legend}</div>", unsafe_allow_html=True)
 
 
 def render_claims(res: Result) -> None:
