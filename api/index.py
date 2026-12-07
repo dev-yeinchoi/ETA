@@ -76,12 +76,11 @@ class JudgeIn(BaseModel):
     sentence: Sentence
     citation: InTextCitation
     work: Optional[Work] = None
-    strictness: str = "standard"
 
 
 @app.post("/api/py/judge")
 def api_judge(body: JudgeIn) -> Judgment:
-    return judge_pair(body.sentence, body.citation, body.work, _llm_or_503(), strictness=body.strictness)
+    return judge_pair(body.sentence, body.citation, body.work, _llm_or_503())
 
 
 class RecommendIn(BaseModel):

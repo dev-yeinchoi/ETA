@@ -156,7 +156,8 @@ def test_no_long_dash():
     assert em not in no_long_dash(f"a{em}b") and en not in no_long_dash(f"pp. 1{en}5")
 
 
-def test_strictness_changes_prompt_and_cache(pdf):
+
+def test_lenient_definition_in_prompt(pdf):
     claim, cit = _claim()
     seen = []
 
@@ -165,8 +166,5 @@ def test_strictness_changes_prompt_and_cache(pdf):
             seen.append(prompt)
             return super().json(prompt, schema)
 
-    llm = Spy()
-    judge_pair(claim, cit, _work(pdf), llm, strictness="standard")
-    judge_pair(claim, cit, _work(pdf), llm, strictness="lenient")
-    assert len(seen) == 2                                   # 기준이 다르면 캐시를 따로 쓴다
-    assert "실질적 차이" in seen[0] and "핵심 방향을 뒷받침" in seen[1]
+    judge_pair(claim, cit, _work(pdf), Spy())
+    assert "핵심 방향을 뒷받침" in seen[0] and "실질적 차이" not in seen[0]
