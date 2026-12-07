@@ -3,7 +3,8 @@ import type { ClaimRecommendations, Extracted, Judgment, Metrics, Result, Verdic
 
 const MAX_RECOMMEND_CLAIMS = 12;
 
-export type Progress = (step: string, done: number, total: number) => void;
+export type Step = "extract" | "fetch" | "judge" | "recommend" | "compare";
+export type Progress = (step: string, done: number, total: number, stage?: Step) => void;
 
 async function post<T>(path: string, body: unknown): Promise<T> {
   const r = await fetch(`/api/py/${path}`, {
@@ -67,7 +68,7 @@ async function extractFile(file: File): Promise<Extracted> {
 }
 
 export async function analyze(file: File, opts: { recommend: boolean; previous?: Result | null }, progress: Progress): Promise<Result> {
-  progress("원고에서 문장, 인용, 참고문헌을 뽑는 중", 0, 1);
+  progress("원고에서 문장, 인용, 참고문헌을 읽는 중", 0, 1, "extract");
   const ex = await extractFile(file);
   const result: Result = { filename: ex.filename, model: "", extracted: ex, works: [], judgments: [], recommendations: [], changes: [] };
   const h = await health();
@@ -82,7 +83,7 @@ export async function analyze(file: File, opts: { recommend: boolean; previous?:
     }
     const refs = new Map(ex.references.map((r) => [r.key, r]));
     let done = 0;
-    progress(`인용 논문 ${keys.length}편의 원문을 찾는 중`, 0, keys.length);
+    progress(`인용 논문 ${keys.length}편의 원문을 찾는 중`, 0, keys.length, "fetch");
     result.works = await pool(keys, 4, async (k): Promise<Work> => {
       const ref = refs.get(k);
       if (!ref) return { ref_key: k, status: "not_found", title: "", authors: [], is_retracted: false, abstract: "" };
@@ -91,13 +92,13 @@ export async function analyze(file: File, opts: { recommend: boolean; previous?:
       } catch {
         return { ref_key: k, status: "not_found", title: ref.title, authors: [], is_retracted: false, abstract: "" };
       }
-    }, () => progress(`인용 논문 원문 확보 ${++done}/${keys.length}`, done, keys.length));
+    }, () => progress(`인용 논문 원문 찾기 ${++done}/${keys.length}`, done, keys.length, "fetch"));
 
     const byKey = new Map(result.works.map((w) => [w.ref_key, w]));
     const prevByText = new Map((opts.previous?.judgments ?? []).map((j) => [`${j.claim_text}||${j.ref_key}`, j]));
     const tasks = ex.sentences.flatMap((s) => s.citations.map((c) => ({ s, c })));
     done = 0;
-    progress(`주장–인용 쌍 ${tasks.length}개를 판정하는 중`, 0, tasks.length);
+    progress(`주장-인용 쌍 ${tasks.length}개를 판정하는 중`, 0, tasks.length, "judge");
     result.judgments = await pool(tasks, 4, async ({ s, c }): Promise<Judgment> => {
       const key = refKey(c.author, c.year);
       const reuse = prevByText.get(`${s.text}||${key}`);
@@ -112,7 +113,7 @@ export async function analyze(file: File, opts: { recommend: boolean; previous?:
           abstract: "", user_confirmed: false,
         };
       }
-    }, () => progress(`주장–인용 쌍 판정 ${++done}/${tasks.length}`, done, tasks.length));
+    }, () => progress(`주장-인용 쌍 판정 ${++done}/${tasks.length}`, done, tasks.length, "judge"));
   }
 
   if (opts.recommend) {
@@ -120,17 +121,18 @@ export async function analyze(file: File, opts: { recommend: boolean; previous?:
       .slice(0, MAX_RECOMMEND_CLAIMS);
     const exclude = result.works.map((w) => w.doi).filter((d): d is string => !!d);
     let done = 0;
-    progress(`추천 논문을 찾는 중 (주장 ${targets.length}개)`, 0, targets.length);
+    progress(`추천 논문을 찾는 중 (주장 ${targets.length}개)`, 0, targets.length, "recommend");
     result.recommendations = await pool(targets, 4, async (t): Promise<ClaimRecommendations> => {
       try {
         return await post<ClaimRecommendations>("recommend", { ...t, exclude_dois: exclude });
       } catch {
         return { ...t, reason_needed: t.reason_needed as ClaimRecommendations["reason_needed"], recommendations: [] };
       }
-    }, () => progress(`추천 논문 ${++done}/${targets.length}`, done, targets.length));
+    }, () => progress(`추천 논문 찾기 ${++done}/${targets.length}`, done, targets.length, "recommend"));
   }
 
   if (opts.previous) {
+    progress("이전 버전과 비교하는 중", 0, 1, "compare");
     result.changes = await post<VerdictChange[]>("compare", { old: opts.previous, new: result });
     result.compared_with = opts.previous.filename;
   }

@@ -10,9 +10,9 @@ if TYPE_CHECKING:
 VERDICTS = ["support", "partial", "not_support", "unverifiable"]
 VERDICT_KO = {"support": "지지", "partial": "부분 지지", "not_support": "지지 안 함", "unverifiable": "확인 불가"}
 FLAG_KO = {
-    "causal": "인과 과장 (주장은 인과 표현, 근거는 비실험 연구)",
-    "generalization": "일반화 과장 (주장 대상이 근거의 표본·맥락보다 넓음)",
-    "certainty": "확신 과장 (근거는 유보적인데 주장은 단정)",
+    "causal": "인과 과장: 주장은 인과 표현인데 근거는 비실험 연구",
+    "generalization": "일반화 과장: 주장 대상이 근거의 표본·분야와 실질적으로 다름",
+    "certainty": "확신 과장: 근거의 핵심 결과는 유보적인데 주장은 단정",
 }
 EXPERIMENTAL = {"experiment", "meta_analysis"}
 
@@ -86,6 +86,7 @@ def compute_metrics(res: "Result") -> dict:
         "sole_support": dict(sole),
         "n_recommend_needed": len(need),
         "first_try_verified_rate": _first_try_rate(js),
+        "n_abstract_based": sum(1 for j in js if j.evidence_basis == "abstract"),
     }
 
 

@@ -28,10 +28,10 @@ def analyze(path: str | Path, llm: JSONModel, progress: Optional[Progress] = Non
         keys = cited_reference_keys(ex)
         say(f"2/4 인용 논문 {len(keys)}편의 원문을 찾는 중", 0.15)
         res.works = fetch_all(ex.references, keys)
-        say("3/4 주장–인용 쌍을 판정하는 중", 0.3)
+        say("3/4 주장-인용 쌍을 판정하는 중", 0.3)
         res.judgments = judge_all(
             ex, res.works, llm, use_cache=use_cache,
-            progress=lambda d, n: say(f"3/4 주장–인용 쌍 판정 {d}/{n}", 0.3 + 0.45 * d / max(n, 1)),
+            progress=lambda d, n: say(f"3/4 주장-인용 쌍 판정 {d}/{n}", 0.3 + 0.45 * d / max(n, 1)),
         )
     if recommend:
         from .recommend import recommend_all

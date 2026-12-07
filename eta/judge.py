@@ -1,4 +1,4 @@
-"""3단계: 주장–인용 쌍 판정, 원문 대조, 페이지 찾기.
+"""3단계: 주장-인용 쌍 판정, 원문 대조, 페이지 찾기.
 
 모델은 판정·구절·범주만 낸다. 페이지와 quote_verified는 원문 대조가, 과장 경고는 rules.py가 정한다.
 """
@@ -17,11 +17,18 @@ from pydantic import BaseModel, ValidationError
 from .extract import ref_key
 from .fetch import cache_dir, ensure_pdf, load_pdf_pages
 from .llm import JSONModel
-from .prompts import JUDGE_PROMPT, PROMPT_VERSION, RETRY_NOTE, ROLE_PROMPT
+from .prompts import ABSTRACT_NOTE, JUDGE_PROMPT, PROMPT_VERSION, RETRY_NOTE, ROLE_PROMPT
 from .rules import overclaim_flags
 from .schema import Extracted, InTextCitation, Judgment, LLMJudgment, Sentence, Work
 
 MIN_QUOTE_CHARS = 20
+MIN_ABSTRACT_CHARS = 300   # 이보다 짧은 초록으로는 판정하지 않는다
+
+
+def no_long_dash(t: str) -> str:
+    """모델이 쓴 문장에서 긴 대시를 없앤다 (원문 인용 구절에는 쓰지 않는다)."""
+    t = re.sub(r"\s*[\u2014―]\s*", ", ", t or "")
+    return re.sub(r"\s+\u2013\s+", ", ", t).replace("\u2013", "-")
 
 STATUS_REASON = {
     "not_found": "참고문헌 항목을 OpenAlex에서 찾지 못했습니다.",
@@ -96,22 +103,29 @@ def judge_pair(claim: Sentence, cit: InTextCitation, work: Optional[Work], llm: 
     key = ref_key(cit.author, cit.year)
     if work is None:
         return _unverifiable(claim, cit, key, None, STATUS_REASON["no_reference"])
-    if work.status != "ok" or not ensure_pdf(work):
+    fulltext = work.status == "ok" and bool(ensure_pdf(work))
+    use_abstract = not fulltext and len(work.abstract or "") >= MIN_ABSTRACT_CHARS
+    if not fulltext and not use_abstract:
         return _unverifiable(claim, cit, key, work, STATUS_REASON.get(work.status, "원문을 확보하지 못했습니다."))
 
-    cfile = cache_dir() / "judgments" / f"{_cache_key(llm.model, claim.text, work, cit)}.json"
+    others = ", ".join(c.raw for c in claim.citations if c.raw != cit.raw) or "없음"
+    cfile = cache_dir() / "judgments" / f"{_cache_key(llm.model, claim.text + '|' + others + ('|abs' if use_abstract else ''), work, cit)}.json"
     if use_cache and cfile.exists():
         j = Judgment.model_validate_json(cfile.read_text())
         j.claim_id, j.section = claim.id, claim.section
         return j
 
-    pages = load_pdf_pages(work.pdf_path)
+    pages = load_pdf_pages(work.pdf_path) if fulltext else [work.abstract]
     index = PageIndex(pages)
     surnames = [a.split()[-1] for a in work.authors if a.strip()]
     authors = (surnames[0] + (" et al." if len(surnames) > 2 else f", {surnames[1]}" if len(surnames) == 2 else "")
                if surnames else cit.author)
-    base = dict(claim=claim.text, section=claim.section, cite_mark=cit.raw if ("(" in cit.raw or cit.raw.startswith("[")) else f"({cit.raw})",
-                authors=authors, year=work.year or cit.year, title=work.title, source=source_with_page_markers(pages))
+    base = dict(claim=claim.text, section=claim.section,
+                cite_mark=cit.raw if ("(" in cit.raw or cit.raw.startswith("[")) else f"({cit.raw})",
+                authors=authors, year=work.year or cit.year, title=work.title, others=others,
+                source_label="인용 논문 원문" if fulltext else "인용 논문 초록",
+                basis_note="" if fulltext else ABSTRACT_NOTE,
+                source=source_with_page_markers(pages) if fulltext else work.abstract)
 
     out = _ask(llm, JUDGE_PROMPT.format(retry_note="", **base))
     page = index.find_page(out.evidence_quote) if out and out.evidence_quote else None
@@ -129,21 +143,31 @@ def judge_pair(claim: Sentence, cit: InTextCitation, work: Optional[Work], llm: 
         j.first_try_verified = False
         _save(cfile, j)
         return j
+    if use_abstract and out.verdict == "not_support" and not out.evidence_quote:
+        # 초록에 없다고 본문에도 없는 것은 아니다
+        j = _unverifiable(claim, cit, key, work, STATUS_REASON.get(work.status, "원문을 확보하지 못했습니다.")
+                          + " 초록에서는 이 주장과 관련된 내용을 찾지 못했습니다.")
+        _save(cfile, j)
+        return j
 
     verdict = out.verdict
-    reason = out.reason
+    reason = no_long_dash(out.reason)
     if out.secondary_citation and verdict == "support":
         verdict = "not_support"
         reason = "근거 구절이 인용 논문 자신의 결과가 아니라 다른 문헌을 다시 인용한 문장입니다. " + reason
+    limitation = no_long_dash(out.limitation)
+    if use_abstract:
+        limitation = ("원문을 구하지 못해 초록만으로 판정했습니다. " + limitation).strip()
 
     j = Judgment(
         claim_id=claim.id, section=claim.section, claim_text=claim.text, citation=cit, ref_key=key,
-        work_title=work.title, doi=work.doi, source_version=work.version, retracted=work.is_retracted,
-        verdict=verdict, evidence_quote=out.evidence_quote, evidence_section=out.evidence_section,
-        secondary_citation=out.secondary_citation, page=page, quote_verified=page is not None,
+        work_title=work.title, doi=work.doi, source_version=work.version if fulltext else None,
+        retracted=work.is_retracted, verdict=verdict, evidence_basis="fulltext" if fulltext else "abstract",
+        evidence_quote=out.evidence_quote, evidence_section=out.evidence_section if fulltext else "abstract",
+        secondary_citation=out.secondary_citation, page=page if fulltext else None, quote_verified=page is not None,
         first_try_verified=first_ok, claim_kind=out.claim_kind, evidence_type=out.evidence_type,
         overclaim_flags=overclaim_flags(out) if verdict in ("support", "partial") else [],
-        reason=reason, limitation=out.limitation, suggested_sentence=out.suggested_sentence,
+        reason=reason, limitation=limitation, suggested_sentence=no_long_dash(out.suggested_sentence),
         abstract=work.abstract,
     )
     _save(cfile, j)
