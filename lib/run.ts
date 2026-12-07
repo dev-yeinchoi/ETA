@@ -1,5 +1,5 @@
 // 분석 흐름: 추출 → 원문 확보 → 판정 → 추천 → 버전 비교. 단계마다 Python API(/api/py/*)를 부른다.
-import type { ClaimRecommendations, Extracted, Judgment, Metrics, Result, Strictness, VerdictChange, Work } from "./types";
+import type { ClaimRecommendations, Extracted, Judgment, Metrics, Result, VerdictChange, Work } from "./types";
 
 const MAX_RECOMMEND_CLAIMS = 12;
 
@@ -67,11 +67,10 @@ async function extractFile(file: File): Promise<Extracted> {
   return r.json();
 }
 
-export async function analyze(file: File, opts: { recommend: boolean; previous?: Result | null; strictness?: Strictness }, progress: Progress): Promise<Result> {
-  const strictness: Strictness = opts.strictness ?? "standard";
+export async function analyze(file: File, opts: { recommend: boolean; previous?: Result | null }, progress: Progress): Promise<Result> {
   progress("원고에서 문장, 인용, 참고문헌을 읽는 중", 0, 1, "extract");
   const ex = await extractFile(file);
-  const result: Result = { filename: ex.filename, model: "", extracted: ex, works: [], judgments: [], recommendations: [], changes: [], strictness };
+  const result: Result = { filename: ex.filename, model: "", extracted: ex, works: [], judgments: [], recommendations: [], changes: [] };
   const h = await health();
   result.model = h?.model ?? "";
 
@@ -96,8 +95,7 @@ export async function analyze(file: File, opts: { recommend: boolean; previous?:
     }, () => progress(`인용 논문 원문 찾기 ${++done}/${keys.length}`, done, keys.length, "fetch"));
 
     const byKey = new Map(result.works.map((w) => [w.ref_key, w]));
-    const prevSame = (opts.previous?.strictness ?? "standard") === strictness;
-    const prevByText = new Map((prevSame ? opts.previous?.judgments ?? [] : []).map((j) => [`${j.claim_text}||${j.ref_key}`, j]));
+    const prevByText = new Map((opts.previous?.judgments ?? []).map((j) => [`${j.claim_text}||${j.ref_key}`, j]));
     const tasks = ex.sentences.flatMap((s) => s.citations.map((c) => ({ s, c })));
     done = 0;
     progress(`주장-인용 쌍 ${tasks.length}개를 판정하는 중`, 0, tasks.length, "judge");
@@ -106,7 +104,7 @@ export async function analyze(file: File, opts: { recommend: boolean; previous?:
       const reuse = prevByText.get(`${s.text}||${key}`);
       if (reuse) return { ...reuse, claim_id: s.id, section: s.section, user_confirmed: false };
       try {
-        return await post<Judgment>("judge", { sentence: s, citation: c, work: byKey.get(key) ?? null, strictness });
+        return await post<Judgment>("judge", { sentence: s, citation: c, work: byKey.get(key) ?? null });
       } catch (e) {
         return {
           claim_id: s.id, section: s.section, claim_text: s.text, citation: c, ref_key: key, work_title: byKey.get(key)?.title ?? "",

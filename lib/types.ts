@@ -36,14 +36,7 @@ export interface VerdictChange {
 export interface Result {
   filename: string; model: string; extracted: Extracted; works: Work[]; judgments: Judgment[];
   recommendations: ClaimRecommendations[]; changes: VerdictChange[]; compared_with?: string | null;
-  strictness?: Strictness;
 }
-export type Strictness = "standard" | "lenient";
-export const STRICTNESS_KO: Record<Strictness, string> = { standard: "표준", lenient: "관대" };
-export const STRICTNESS_HELP: Record<Strictness, string> = {
-  standard: "표본, 분야, 인과 강도가 실질적으로 다르면 부분 지지로 판정합니다.",
-  lenient: "핵심 방향이 맞으면 지지로 판정하고, 범위 차이는 한계와 경고로 알려줍니다.",
-};
 export interface Metrics {
   has_citations: boolean; n_cited_claims: number; n_judgeable_claims: number; n_supported_claims: number;
   support_rate: number | null; show_rate: boolean; coverage: number; verdict_dist: Record<Verdict, number>;
@@ -60,7 +53,7 @@ export const VERDICT_KO: Record<Verdict, string> = {
 };
 export const VERDICT_HELP: Record<Verdict, string> = {
   support: "인용 논문이 이 주장을 뒷받침합니다.",
-  partial: "방향은 맞지만 표본, 분야, 인과 강도 등에서 주장이 근거보다 넓습니다.",
+  partial: "주장의 핵심 내용 가운데 일부에만 근거가 있습니다.",
   not_support: "인용 논문에 관련 근거가 없거나 결과가 반대입니다.",
   unverifiable: "원문을 구하지 못해 판정하지 않았습니다.",
 };

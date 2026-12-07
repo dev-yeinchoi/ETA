@@ -17,13 +17,12 @@ RESULTS_DIR = Path(__file__).resolve().parent.parent / "data" / "results"
 
 
 def analyze(path: str | Path, llm: JSONModel, progress: Optional[Progress] = None,
-            previous: Optional[Result] = None, recommend: bool = True, use_cache: bool = True,
-            strictness: str = "standard") -> Result:
+            previous: Optional[Result] = None, recommend: bool = True, use_cache: bool = True) -> Result:
     say = progress or (lambda msg, frac: None)
 
     say("1/4 원고에서 문장, 인용, 참고문헌을 뽑는 중", 0.05)
     ex = extract(path, role_classifier=make_role_classifier(llm))
-    res = Result(filename=ex.filename, model=llm.model, extracted=ex, strictness=strictness)
+    res = Result(filename=ex.filename, model=llm.model, extracted=ex)
 
     if ex.has_citations:
         keys = cited_reference_keys(ex)
@@ -31,7 +30,7 @@ def analyze(path: str | Path, llm: JSONModel, progress: Optional[Progress] = Non
         res.works = fetch_all(ex.references, keys)
         say("3/4 주장-인용 쌍을 판정하는 중", 0.3)
         res.judgments = judge_all(
-            ex, res.works, llm, use_cache=use_cache, strictness=strictness,
+            ex, res.works, llm, use_cache=use_cache,
             progress=lambda d, n: say(f"3/4 주장-인용 쌍 판정 {d}/{n}", 0.3 + 0.45 * d / max(n, 1)),
         )
     if recommend:

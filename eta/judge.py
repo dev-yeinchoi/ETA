@@ -17,7 +17,7 @@ from pydantic import BaseModel, ValidationError
 from .extract import ref_key
 from .fetch import cache_dir, ensure_pdf, load_pdf_pages
 from .llm import JSONModel
-from .prompts import ABSTRACT_NOTE, JUDGE_PROMPT, PROMPT_VERSION, RETRY_NOTE, ROLE_PROMPT, VERDICT_RULES
+from .prompts import ABSTRACT_NOTE, JUDGE_PROMPT, PROMPT_VERSION, RETRY_NOTE, ROLE_PROMPT
 from .rules import overclaim_flags
 from .schema import Extracted, InTextCitation, Judgment, LLMJudgment, Sentence, Work
 
@@ -99,8 +99,7 @@ def _ask(llm: JSONModel, prompt: str) -> Optional[LLMJudgment]:
 
 
 def judge_pair(claim: Sentence, cit: InTextCitation, work: Optional[Work], llm: JSONModel,
-               use_cache: bool = True, strictness: str = "standard") -> Judgment:
-    strictness = strictness if strictness in VERDICT_RULES else "standard"
+               use_cache: bool = True) -> Judgment:
     key = ref_key(cit.author, cit.year)
     if work is None:
         return _unverifiable(claim, cit, key, None, STATUS_REASON["no_reference"])
@@ -110,7 +109,7 @@ def judge_pair(claim: Sentence, cit: InTextCitation, work: Optional[Work], llm: 
         return _unverifiable(claim, cit, key, work, STATUS_REASON.get(work.status, "원문을 확보하지 못했습니다."))
 
     others = ", ".join(c.raw for c in claim.citations if c.raw != cit.raw) or "없음"
-    cfile = cache_dir() / "judgments" / f"{_cache_key(llm.model, claim.text + '|' + others + ('|abs' if use_abstract else '') + ('|' + strictness if strictness != 'standard' else ''), work, cit)}.json"
+    cfile = cache_dir() / "judgments" / f"{_cache_key(llm.model, claim.text + '|' + others + ('|abs' if use_abstract else ''), work, cit)}.json"
     if use_cache and cfile.exists():
         j = Judgment.model_validate_json(cfile.read_text())
         j.claim_id, j.section = claim.id, claim.section
@@ -125,7 +124,7 @@ def judge_pair(claim: Sentence, cit: InTextCitation, work: Optional[Work], llm: 
                 cite_mark=cit.raw if ("(" in cit.raw or cit.raw.startswith("[")) else f"({cit.raw})",
                 authors=authors, year=work.year or cit.year, title=work.title, others=others,
                 source_label="인용 논문 원문" if fulltext else "인용 논문 초록",
-                basis_note="" if fulltext else ABSTRACT_NOTE, verdict_rules=VERDICT_RULES[strictness],
+                basis_note="" if fulltext else ABSTRACT_NOTE,
                 source=source_with_page_markers(pages) if fulltext else work.abstract)
 
     out = _ask(llm, JUDGE_PROMPT.format(retry_note="", **base))
@@ -181,8 +180,7 @@ def _save(f, j: Judgment) -> None:
 
 
 def judge_all(ex: Extracted, works: list[Work], llm: JSONModel, use_cache: bool = True,
-              progress: Optional[Callable[[int, int], None]] = None, workers: int = 4,
-              strictness: str = "standard") -> list[Judgment]:
+              progress: Optional[Callable[[int, int], None]] = None, workers: int = 4) -> list[Judgment]:
     by_key = {w.ref_key: w for w in works}
     tasks = [(s, c) for s in ex.sentences for c in s.citations]
     done = 0
@@ -190,7 +188,7 @@ def judge_all(ex: Extracted, works: list[Work], llm: JSONModel, use_cache: bool 
 
     def run(i: int) -> None:
         s, c = tasks[i]
-        results[i] = judge_pair(s, c, by_key.get(ref_key(c.author, c.year)), llm, use_cache, strictness)
+        results[i] = judge_pair(s, c, by_key.get(ref_key(c.author, c.year)), llm, use_cache)
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for _ in pool.map(run, range(len(tasks))):

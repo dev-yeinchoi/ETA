@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import Dashboard from "./Dashboard";
 import { analyze, health, type Health, type Step } from "@/lib/run";
-import { STRICTNESS_HELP, STRICTNESS_KO, type Result, type Strictness } from "@/lib/types";
+import type { Result } from "@/lib/types";
 
 const STEPS: { key: Step; label: string }[] = [
   { key: "extract", label: "원고 읽기" },
@@ -43,7 +43,6 @@ export default function Home() {
   const [prevFile, setPrevFile] = useState<File | null>(null);
   const [showPrev, setShowPrev] = useState(false);
   const [recommend, setRecommend] = useState(true);
-  const [strictness, setStrictness] = useState<Strictness>("lenient");
   const [running, setRunning] = useState(false);
   const [stage, setStage] = useState<{ step: Step; text: string; frac: number; prev: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -65,10 +64,10 @@ export default function Home() {
     try {
       let previous: Result | null = null;
       if (prevFile) {
-        previous = await analyze(prevFile, { recommend: false, strictness },
+        previous = await analyze(prevFile, { recommend: false },
           (t, d, n, s) => setStage({ step: s ?? "extract", text: t, frac: n ? d / n : 0, prev: true }));
       }
-      const res = await analyze(file, { recommend, previous, strictness },
+      const res = await analyze(file, { recommend, previous },
         (t, d, n, s) => setStage({ step: s ?? "extract", text: t, frac: n ? d / n : 0, prev: false }));
       setResult(res);
       window.scrollTo({ top: 0 });
@@ -111,7 +110,6 @@ export default function Home() {
           <div className="brand">ETA<small>내 논문의 인용이 주장을 뒷받침하는지 확인합니다</small></div>
           <div className="file">
             {result && <span className="fname" title={result.filename}>{result.filename}</span>}
-            {result && <span className="chip-status" title={STRICTNESS_HELP[result.strictness ?? "standard"]}>판정 기준 {STRICTNESS_KO[result.strictness ?? "standard"]}</span>}
             {result && <button className="btn sm" onClick={download}>결과 내려받기</button>}
             {result && <button className="btn sm primary" onClick={reset}>다른 논문 분석</button>}
             {status}
@@ -132,15 +130,7 @@ export default function Home() {
               {!showPrev
                 ? <button className="linkbtn" onClick={() => setShowPrev(true)}>+ 이전 버전과 비교하기</button>
                 : <button className="linkbtn" onClick={() => { setShowPrev(false); setPrevFile(null); }}>이전 버전 비교 빼기</button>}
-              <span style={{ display: "flex", gap: 14, alignItems: "center" }}>
-                <span className="seg" title={STRICTNESS_HELP[strictness]}>
-                  판정 기준
-                  {(["lenient", "standard"] as Strictness[]).map((k) => (
-                    <button key={k} className={strictness === k ? "on" : ""} onClick={() => setStrictness(k)}>{STRICTNESS_KO[k]}</button>
-                  ))}
-                </span>
-                <label><input type="checkbox" checked={recommend} onChange={(e) => setRecommend(e.target.checked)} /> 보강할 논문 추천받기</label>
-              </span>
+              <label><input type="checkbox" checked={recommend} onChange={(e) => setRecommend(e.target.checked)} /> 보강할 논문 추천받기</label>
             </div>
             <div className="go">
               <button className="btn primary" disabled={!file || !api?.llm} onClick={run}>분석 시작</button>
