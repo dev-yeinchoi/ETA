@@ -31,6 +31,8 @@ NUM_REF_START = re.compile(r"^\s*(?:\[(\d{1,3})\]|(\d{1,3})\.\s)")
 ANY_YEAR = re.compile(r"\b(19[5-9]\d|20[0-4]\d)[a-z]?\b")
 QUOTED_TITLE = re.compile(r"[“\"]([^”\"]{8,})[”\"]")
 HANGUL = re.compile(r"[가-힣]")
+REF_LIKE_START = re.compile(r"^(?:\[\d{1,3}\]\s*|\d{1,3}\.\s+)?[A-Z가-힣][\w'’\-]*(?:[ -][A-Z][\w'’\-]+)*,\s+(?:[A-Z가-힣][a-z]*|[A-Z]\.)")
+YEAR_DOT = re.compile(r"(?:^|[\s(,])((?:19|20)\d{2})[a-z]?[.),]")
 DOI_RE = re.compile(r"10\.\d{4,9}/[^\s]+")
 YEAR_IN_REF = re.compile(r"\((\d{4})[a-z]?\)")
 
@@ -241,6 +243,9 @@ def find_citations(sentence: str) -> list[InTextCitation]:
             m = PAREN_PART.search(part)
             if m:
                 add(InTextCitation(author=m.group(1), year=m.group(2), raw=part.strip()))
+                # 'Braun and Clarke 2006, 2019' → 같은 저자의 다른 연도도 따로 센다
+                for y in re.findall(r",\s*(\d{4})[a-z]?\b", part[m.end():]):
+                    add(InTextCitation(author=m.group(1), year=y, raw=f"{m.group(1)} {y}"))
     for m in NARRATIVE.finditer(sentence):
         add(InTextCitation(author=m.group(1), year=m.group(2), raw=m.group(0)))
     # 번호식 인용: [1], [4, 5], [6-8]
@@ -266,11 +271,45 @@ def _title_after_authors(text: str) -> str:
     return ""
 
 
+PARTICLES = {"de", "van", "von", "der", "den", "le", "la", "di", "da", "del", "du", "mac", "st"}
+
+
 def _first_surname(body: str) -> str:
-    """'Y. Zhang, Q. Liao, ...' → 'Zhang', 'Zhang, Y., ...' → 'Zhang', '홍길동, ...' → '홍길동'."""
-    chunk = re.sub(r"\bet al\.?", "", re.split(r",|\band\b|&", body)[0]).strip()
+    """첫 저자의 성.
+    'Y. Zhang, …' → Zhang · 'Zhang, Y., …' → Zhang · 'Wang, Xuezhi, …' → Wang · 'De Paoli, Stefano' → De Paoli
+    'Ross C. Anderson, …'(ACM: 이름이 앞) → Anderson · '홍길동, …' → 홍길동"""
+    chunk = re.sub(r"\bet al\.?", "", re.split(r",|\band\b|&", body)[0]).strip().rstrip(".")
     m = re.match(r"^(?:[A-Z]\.\s?-?)+\s*([A-Z][\w'’\-]+(?:\s[A-Z][\w'’\-]+)?)", chunk)
-    return m.group(1) if m else chunk
+    if m:
+        return m.group(1)
+    words = chunk.split()
+    if len(words) <= 1 or words[0].lower() in PARTICLES:
+        return chunk                      # 성이 먼저 오는 형식
+    return words[-1]                      # 이름이 먼저 오는 형식
+
+
+def match_references(citations: list[InTextCitation], refs: list[Reference]) -> list[Reference]:
+    """본문 인용과 참고문헌 항목을 연도 + 성으로 짝짓고, 항목의 key를 본문 인용의 key로 맞춘다.
+    성 표기가 조금 달라도(De Paoli/Paoli, 하이픈, 악센트) 짝지을 수 있게 느슨하게 비교한다."""
+    out = list(refs)
+    used: set[int] = set()
+    for c in citations:
+        if c.author.startswith("#"):
+            continue
+        k = ref_key(c.author, c.year)
+        if any(r.key == k for r in out):
+            continue
+        n = norm_name(c.author)
+        for i, r in enumerate(out):
+            if i in used or r.key.startswith("num|") or r.year[:4] != c.year[:4]:
+                continue
+            fa = norm_name(r.first_author)
+            words = [norm_name(w) for w in re.split(r"[\s\-]", r.first_author) if w]
+            if n and (n == fa or fa.endswith(n) or n.endswith(fa) or n in words or (words and n.endswith(words[-1]))):
+                out[i] = r.model_copy(update={"key": k})
+                used.add(i)
+                break
+    return out
 
 
 def parse_reference(raw: str) -> Optional[Reference]:
@@ -293,7 +332,21 @@ def parse_reference(raw: str) -> Optional[Reference]:
 
     ym = YEAR_IN_REF.search(raw)
     if not ym:
-        return None
+        # Chicago·ACM 저자-연도식: 'Wang, Xuezhi, Jason Wei. 2023. Title. …' / 'Xuezhi Wang. 2023. Title.'
+        yd = YEAR_DOT.search(raw[:400])
+        if not yd:
+            return None
+        year = yd.group(1)
+        after = raw[yd.end():].strip()
+        q = QUOTED_TITLE.search(after[:400])
+        if q:
+            title = q.group(1).strip().rstrip(",.")
+        else:
+            tm = re.match(r"(.+?[^A-Z])\.(?:\s|$)", after)
+            title = tm.group(1).strip() if tm else after[:200]
+        first_author = _first_surname(raw[: yd.start() + 1])
+        return Reference(key=ref_key(first_author, year), raw=raw, first_author=first_author, year=year,
+                         title=title, doi=doi)
     first_author = raw.split(",")[0].strip()
     title = ""
     after = raw[ym.end():].lstrip(". ").strip()
@@ -340,13 +393,35 @@ def heuristic_role(sentence: Sentence) -> str:
     return "other"
 
 
+def _looks_like_reference(text: str) -> bool:
+    t = text.strip()
+    if len(t) > 1500 or len(t) < 25:
+        return False
+    if NUM_REF_START.match(t) and (ANY_YEAR.search(t) or DOI_RE.search(t)):
+        return True
+    return bool(REF_LIKE_START.match(t) and (YEAR_IN_REF.search(t[:400]) or YEAR_DOT.search(t[:400])))
+
+
+def _find_reference_run(paras: list[tuple[str, str]]) -> tuple[int, int] | None:
+    """참고문헌 제목이 없을 때: 참고문헌처럼 보이는 문단이 3개 이상 이어지는 가장 긴 구간 [start, end)."""
+    best, cur_start = None, None
+    for i, (_, text) in enumerate(paras + [("", "")]):
+        if i < len(paras) and _looks_like_reference(text):
+            cur_start = i if cur_start is None else cur_start
+            continue
+        if cur_start is not None:
+            if i - cur_start >= 3 and (best is None or i - cur_start > best[1] - best[0]):
+                best = (cur_start, i)
+            cur_start = None
+    return best
+
+
 def extract(path: str | Path, role_classifier: Optional[Callable[[list[Sentence]], dict[str, str]]] = None) -> Extracted:
     blocks = read_blocks(path)
-    sentences: list[Sentence] = []
+    body: list[tuple[str, str]] = []        # (section, text)
     ref_paras: list[str] = []
     section = "본문"
     in_refs = False
-    para_idx = 0
     for kind, text in blocks:
         if kind == "title":
             continue
@@ -354,21 +429,37 @@ def extract(path: str | Path, role_classifier: Optional[Callable[[list[Sentence]
             in_refs = bool(REF_HEADING.match(text))
             section = text
             continue
-        if in_refs:
-            ref_paras.append(text)
-            continue
-        para_idx += 1
-        sents = split_sentences(text)
-        para_sents = []
-        for i, st in enumerate(sents):
-            para_sents.append(Sentence(id=f"p{para_idx}-s{i + 1}", section=section, paragraph=para_idx,
-                                       text=st, citations=find_citations(st)))
-        has_cite = any(s.citations for s in para_sents)
-        for s in para_sents:
-            s.paragraph_has_citation = has_cite
-        sentences.extend(para_sents)
+        (ref_paras.append(text) if in_refs else body.append((section, text)))
 
     references = [r for r in (parse_reference(e) for e in _split_reference_blocks(ref_paras)) if r]
+    if len(references) < 3:
+        # 참고문헌 제목이 없거나(부록 뒤에 바로 이어지는 경우 등) 못 읽었을 때: 참고문헌처럼 생긴 문단 구간을 찾는다
+        run = _find_reference_run(body)
+        if run:
+            found = [r for r in (parse_reference(t) for _, t in body[run[0]:run[1]]) if r]
+            if len(found) >= 3:
+                references = found
+                body = body[: run[0]] + body[run[1]:]
+
+    sentences: list[Sentence] = []
+    for para_idx, (sec, text) in enumerate(body, start=1):
+        para_sents = [Sentence(id=f"p{para_idx}-s{i + 1}", section=sec, paragraph=para_idx, text=st,
+                               citations=find_citations(st)) for i, st in enumerate(split_sentences(text))]
+        has_cite = any(x.citations for x in para_sents)
+        for x in para_sents:
+            x.paragraph_has_citation = has_cite
+        sentences.extend(para_sents)
+
+    # 참고문헌이 저자-연도식뿐이면 본문의 [1] 같은 표기는 인용이 아니다(부록의 목록 번호, 코드 등)
+    if references and not any(r.key.startswith("num|") for r in references):
+        for x in sentences:
+            x.citations = [c for c in x.citations if not c.author.startswith("#")]
+    for para in {x.paragraph for x in sentences}:
+        has = any(x.citations for x in sentences if x.paragraph == para)
+        for x in sentences:
+            if x.paragraph == para:
+                x.paragraph_has_citation = has
+    references = match_references([c for x in sentences for c in x.citations], references)
 
     roles: dict[str, str] = {}
     if role_classifier is not None:
@@ -376,8 +467,8 @@ def extract(path: str | Path, role_classifier: Optional[Callable[[list[Sentence]
             roles = role_classifier(sentences)
         except Exception:
             roles = {}
-    for s in sentences:
-        s.role = roles.get(s.id) or heuristic_role(s)  # type: ignore[assignment]
+    for x in sentences:
+        x.role = roles.get(x.id) or heuristic_role(x)  # type: ignore[assignment]
     return Extracted(filename=Path(path).name, sentences=sentences, references=references)
 
 
