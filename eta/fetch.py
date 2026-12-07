@@ -1,0 +1,193 @@
+"""2단계: 참고문헌 항목을 OpenAlex로 찾고, 오픈 액세스 PDF를 내려받는다.
+
+모든 외부 요청은 data/cache/를 먼저 본다.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from pathlib import Path
+from typing import Optional
+
+import requests
+from rapidfuzz import fuzz
+
+from .extract import norm_name
+from .schema import Reference, Work
+
+OPENALEX = "https://api.openalex.org"
+TITLE_MATCH_MIN = 85
+
+
+def cache_dir() -> Path:
+    d = Path(os.environ.get("ETA_CACHE_DIR", Path(__file__).resolve().parent.parent / "data" / "cache"))
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _mailto() -> dict:
+    email = os.environ.get("OPENALEX_EMAIL", "").strip()
+    return {"mailto": email} if email else {}
+
+
+def _session() -> requests.Session:
+    s = requests.Session()
+    s.headers["User-Agent"] = "ETA-Evidence-Trace-Assistant/0.1 (research demo)"
+    return s
+
+
+def get_json(path: str, params: Optional[dict] = None, use_cache: bool = True) -> Optional[dict]:
+    params = {**(params or {}), **_mailto()}
+    key = hashlib.sha256((path + json.dumps(params, sort_keys=True)).encode()).hexdigest()[:24]
+    f = cache_dir() / "openalex" / f"{key}.json"
+    if use_cache and f.exists():
+        return json.loads(f.read_text())
+    try:
+        r = _session().get(OPENALEX + path, params=params, timeout=30)
+    except requests.RequestException:
+        return None
+    if r.status_code == 404:
+        return None
+    r.raise_for_status()
+    data = r.json()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(data))
+    return data
+
+
+def norm_title(t: str) -> str:
+    return re.sub(r"[^a-z0-9 ]", "", (t or "").lower()).strip()
+
+
+def title_matches(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    return fuzz.token_sort_ratio(norm_title(a), norm_title(b)) >= TITLE_MATCH_MIN
+
+
+def abstract_from_index(inv: Optional[dict]) -> str:
+    if not inv:
+        return ""
+    pos: dict[int, str] = {}
+    for word, idxs in inv.items():
+        for i in idxs:
+            pos[i] = word
+    return " ".join(pos[i] for i in sorted(pos))
+
+
+def _author_matches(w: dict, ref: Reference) -> bool:
+    authors = [a.get("author", {}).get("display_name", "") for a in w.get("authorships", [])]
+    if not authors:
+        return False
+    last = norm_name(authors[0].split()[-1])
+    target = norm_name(ref.first_author)
+    return last == target or target in norm_name(authors[0])
+
+
+def find_openalex(ref: Reference) -> tuple[Optional[dict], str]:
+    """(work, status). status: ok | not_found | title_mismatch"""
+    candidates: list[dict] = []
+    if ref.doi:
+        w = get_json(f"/works/https://doi.org/{ref.doi}")
+        if w:
+            candidates.append(w)
+    if ref.title:
+        res = get_json("/works", {"search": ref.title, "per-page": 5})
+        candidates.extend((res or {}).get("results", []))
+    if not candidates:
+        return None, "not_found"
+    for w in candidates:
+        if ref.title:
+            if title_matches(ref.title, w.get("title") or ""):
+                return w, "ok"
+        elif str(w.get("publication_year")) == ref.year and _author_matches(w, ref):
+            return w, "ok"
+    return None, "title_mismatch"
+
+
+def pick_pdf_url(w: dict) -> tuple[Optional[str], Optional[str]]:
+    """오픈 액세스 PDF 주소와 판본. arXiv 판본을 먼저 고른다."""
+    locations = w.get("locations") or []
+    for loc in locations:
+        for url in (loc.get("pdf_url"), loc.get("landing_page_url")):
+            if url and "arxiv.org" in url:
+                m = re.search(r"arxiv\.org/(?:abs|pdf)/([\w.\-/]+?)(?:v\d+)?(?:\.pdf)?$", url)
+                if m:
+                    return f"https://arxiv.org/pdf/{m.group(1)}", "arxiv"
+    best = w.get("best_oa_location") or {}
+    if best.get("pdf_url"):
+        src_type = ((best.get("source") or {}).get("type") or "")
+        return best["pdf_url"], "repository" if src_type == "repository" else "publisher"
+    for loc in locations:
+        if loc.get("is_oa") and loc.get("pdf_url"):
+            return loc["pdf_url"], "publisher"
+    return None, None
+
+
+def download_pdf(url: str, name: str) -> Optional[Path]:
+    f = cache_dir() / "pdfs" / f"{name}.pdf"
+    if f.exists() and f.stat().st_size > 1000:
+        return f
+    try:
+        r = _session().get(url, timeout=60, allow_redirects=True)
+    except requests.RequestException:
+        return None
+    if r.status_code != 200 or not r.content.startswith(b"%PDF"):
+        return None
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(r.content)
+    return f
+
+
+def load_pdf_pages(path: str | Path) -> list[str]:
+    import pymupdf
+
+    with pymupdf.open(str(path)) as doc:
+        return [p.get_text() for p in doc]
+
+
+def fetch_work(ref: Reference) -> Work:
+    w, status = find_openalex(ref)
+    if w is None:
+        return Work(ref_key=ref.key, status=status, title=ref.title)  # type: ignore[arg-type]
+    oid = (w.get("id") or "").rsplit("/", 1)[-1]
+    work = Work(
+        ref_key=ref.key,
+        status="ok",
+        openalex_id=oid,
+        doi=(w.get("doi") or "").replace("https://doi.org/", "") or ref.doi,
+        title=w.get("title") or ref.title,
+        year=w.get("publication_year"),
+        authors=[a.get("author", {}).get("display_name", "") for a in w.get("authorships", [])][:10],
+        is_retracted=bool(w.get("is_retracted")),
+        abstract=abstract_from_index(w.get("abstract_inverted_index")),
+    )
+    url, version = pick_pdf_url(w)
+    if not url:
+        work.status = "no_oa"
+        return work
+    work.pdf_url, work.version = url, version  # type: ignore[assignment]
+    path = download_pdf(url, oid)
+    if path is None:
+        work.status = "download_failed"
+        return work
+    pages = load_pdf_pages(path)
+    if sum(len(p) for p in pages) < 1000:
+        work.status = "no_text"
+        return work
+    work.pdf_path = str(path)
+    return work
+
+
+def fetch_all(refs: list[Reference], keys: list[str]) -> list[Work]:
+    by_key = {r.key: r for r in refs}
+    works = []
+    for k in keys:
+        r = by_key.get(k)
+        if r is None:
+            works.append(Work(ref_key=k, status="not_found"))
+        else:
+            works.append(fetch_work(r))
+    return works
