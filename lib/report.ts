@@ -7,7 +7,7 @@ const COLORS: Record<Verdict, string> = { support: "#2e7d32", partial: "#c58a00"
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 const badge = (v: Verdict) => `<span class="b" style="background:${COLORS[v]}">${VERDICT_KO[v]}</span>`;
-const noDash = (s: string) => (s || "").replace(/\s*[—–]\s*/g, ": ");
+const noDash = (s: string) => (s || "").replace(/\s*[\u2014\u2013]\s*/g, ": ");
 
 export function buildReport(r: Result, m: Metrics): string {
   const d = m.verdict_dist;
