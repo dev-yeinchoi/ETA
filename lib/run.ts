@@ -1,9 +1,9 @@
 // 분석 흐름: 추출 → 원문 확보 → 판정 → 추천 → 버전 비교. 단계마다 Python API(/api/py/*)를 부른다.
-import type { ClaimRecommendations, Extracted, Judgment, Metrics, Result, VerdictChange, Work } from "./types";
+import type { ClaimRecommendations, Extracted, Judgment, Metrics, Result, Work } from "./types";
 
 const MAX_RECOMMEND_CLAIMS = 12;
 
-export type Step = "extract" | "fetch" | "judge" | "recommend" | "compare";
+export type Step = "extract" | "fetch" | "judge" | "recommend";
 export type Progress = (step: string, done: number, total: number, stage?: Step) => void;
 
 async function post<T>(path: string, body: unknown): Promise<T> {
@@ -67,7 +67,7 @@ async function extractFile(file: File): Promise<Extracted> {
   return r.json();
 }
 
-export async function analyze(file: File, opts: { recommend: boolean; previous?: Result | null }, progress: Progress): Promise<Result> {
+export async function analyze(file: File, opts: { recommend: boolean }, progress: Progress): Promise<Result> {
   progress("원고에서 문장, 인용, 참고문헌을 읽는 중", 0, 1, "extract");
   const ex = await extractFile(file);
   const result: Result = { filename: ex.filename, model: "", extracted: ex, works: [], judgments: [], recommendations: [], changes: [] };
@@ -95,14 +95,11 @@ export async function analyze(file: File, opts: { recommend: boolean; previous?:
     }, () => progress(`인용 논문 원문 찾기 ${++done}/${keys.length}`, done, keys.length, "fetch"));
 
     const byKey = new Map(result.works.map((w) => [w.ref_key, w]));
-    const prevByText = new Map((opts.previous?.judgments ?? []).map((j) => [`${j.claim_text}||${j.ref_key}`, j]));
     const tasks = ex.sentences.flatMap((s) => s.citations.map((c) => ({ s, c })));
     done = 0;
     progress(`주장-인용 쌍 ${tasks.length}개를 판정하는 중`, 0, tasks.length, "judge");
     result.judgments = await pool(tasks, 4, async ({ s, c }): Promise<Judgment> => {
       const key = refKey(c.author, c.year);
-      const reuse = prevByText.get(`${s.text}||${key}`);
-      if (reuse) return { ...reuse, claim_id: s.id, section: s.section, user_confirmed: false };
       try {
         return await post<Judgment>("judge", { sentence: s, citation: c, work: byKey.get(key) ?? null });
       } catch (e) {
@@ -131,10 +128,5 @@ export async function analyze(file: File, opts: { recommend: boolean; previous?:
     }, () => progress(`추천 논문 찾기 ${++done}/${targets.length}`, done, targets.length, "recommend"));
   }
 
-  if (opts.previous) {
-    progress("이전 버전과 비교하는 중", 0, 1, "compare");
-    result.changes = await post<VerdictChange[]>("compare", { old: opts.previous, new: result });
-    result.compared_with = opts.previous.filename;
-  }
   return result;
 }

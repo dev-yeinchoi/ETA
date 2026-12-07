@@ -28,14 +28,16 @@ npm run dev                 # http://localhost:3000  (/api/py/* 요청은 8000�
 
 ```text
 app/                Next.js 화면 (page.tsx: 업로드·진행, Dashboard.tsx: 결과)
-lib/run.ts          분석 흐름: 단계마다 /api/py/* 호출 (추출 → 원문 확보 → 쌍별 판정 → 추천 → 버전 비교)
+lib/run.ts          분석 흐름: 단계마다 /api/py/* 호출 (추출 → 원문 확보 → 쌍별 판정 → 추천)
+lib/report.ts       HTML 보고서 (분석 데이터도 함께 담음)
+lib/history.ts      분석 기록 (브라우저에 저장)
 api/index.py        Vercel Python 함수 (FastAPI). eta 패키지를 감싼 단계별 API
 eta/extract.py      파일 읽기, 섹션·문장·인용·참고문헌, 문장 역할, 근거 공백
 eta/fetch.py        OpenAlex 검색, 오픈 액세스 PDF 다운로드, 캐시
 eta/judge.py        Gemini 판정, 원문 대조, 페이지 찾기
 eta/rules.py        과장 경고 규칙, 모든 지표 계산
 eta/recommend.py    검색어 생성 → OpenAlex 후보 → 순위
-eta/compare.py      두 버전의 문장 짝짓기, 판정 변화
+eta/compare.py      두 버전의 문장 짝짓기, 판정 변화 (평가 스크립트용. 화면에서는 뺐다)
 eta/pipeline.py     한 번에 돌리는 흐름 (평가 스크립트, Streamlit 버전에서 사용)
 streamlit/app.py    Streamlit 대비 버전 (Vercel이 안 될 때)
 scripts/            데모 원고 생성, 평가

@@ -28,7 +28,7 @@ function Copy({ text }: { text: string }) {
   );
 }
 
-type Tab = "claims" | "recs" | "papers" | "changes";
+type Tab = "claims" | "recs" | "papers";
 
 export default function Dashboard({ result, onChange }: { result: Result; onChange: (r: Result) => void }) {
   const [m, setM] = useState<Metrics | null>(null);
@@ -52,7 +52,6 @@ export default function Dashboard({ result, onChange }: { result: Result; onChan
     { key: "claims", label: "인용 검증", count: result.judgments.length, show: hasCitations },
     { key: "recs", label: "보강이 필요한 주장", count: result.recommendations.length, show: true },
     { key: "papers", label: "인용 논문", count: result.works.length, show: result.works.length > 0 },
-    { key: "changes", label: "버전 비교", count: result.changes.length, show: !!result.compared_with },
   ];
 
   return (
@@ -68,7 +67,6 @@ export default function Dashboard({ result, onChange }: { result: Result; onChan
       {tab === "claims" && <ClaimsView result={result} onChange={onChange} />}
       {tab === "recs" && <RecsView result={result} />}
       {tab === "papers" && <PapersView result={result} m={m} />}
-      {tab === "changes" && <ChangesView result={result} />}
     </>
   );
 }
@@ -411,25 +409,6 @@ function PapersView({ result, m }: { result: Result; m: Metrics }) {
           })}
         </tbody>
       </table>
-    </div>
-  );
-}
-
-/* ---------------- 버전 비교 ---------------- */
-
-function ChangesView({ result }: { result: Result }) {
-  if (result.changes.length === 0) return <div className="card empty">이전 버전 {result.compared_with}과 비교해 판정이 바뀐 인용이 없습니다.</div>;
-  const down = result.changes.filter((c) => c.direction === "down").length;
-  return (
-    <div>
-      <p className="sectionnote">이전 버전 {result.compared_with}과 비교했습니다. 판정이 내려간 쌍 {down}개, 올라간 쌍 {result.changes.length - down}개. 문장이 그대로인 쌍은 이전 판정을 다시 씁니다.</p>
-      {result.changes.map((c, i) => (
-        <div className="change" key={i}>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}><Badge v={c.old_verdict} /> → <Badge v={c.new_verdict} /></div>
-          <div className="old" style={{ marginTop: 10 }}>{c.old_claim}</div>
-          <div className="new">{c.new_claim}</div>
-        </div>
-      ))}
     </div>
   );
 }

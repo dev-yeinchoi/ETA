@@ -16,7 +16,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # 저장소 루
 from fastapi import FastAPI, File, HTTPException, UploadFile  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from eta.compare import compare_results  # noqa: E402
 from eta.extract import ALLOWED_SUFFIXES, UnsupportedFile, extract, gap_sentences  # noqa: E402
 from eta.fetch import fetch_work  # noqa: E402
 from eta.judge import judge_pair, make_role_classifier  # noqa: E402
@@ -24,7 +23,7 @@ from eta.llm import DEFAULT_MODELS, KEY_ENV, available_providers, get_llm, provi
 from eta.recommend import MIN_CLAIM_CHARS, recommend_for_claim  # noqa: E402
 from eta.rules import compute_metrics, recommend_targets  # noqa: E402
 from eta.schema import (ClaimRecommendations, Extracted, InTextCitation, Judgment, Reference, Result,  # noqa: E402
-                        Sentence, VerdictChange, Work)
+                        Sentence, Work)
 
 app = FastAPI(title="ETA API", docs_url="/api/py/docs", openapi_url="/api/py/openapi.json")
 MAX_UPLOAD = 20 * 1024 * 1024
@@ -112,13 +111,3 @@ def api_metrics(body: ResultIn) -> dict:
     m = compute_metrics(body.result)
     m["gaps"] = [{"id": s.id, "section": s.section, "text": s.text} for s in gap_sentences(body.result.extracted)]
     return m
-
-
-class CompareIn(BaseModel):
-    old: Result
-    new: Result
-
-
-@app.post("/api/py/compare")
-def api_compare(body: CompareIn) -> list[VerdictChange]:
-    return compare_results(body.old, body.new)
