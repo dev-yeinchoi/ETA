@@ -21,7 +21,7 @@ from eta.extract import ALLOWED_SUFFIXES, UnsupportedFile, extract, gap_sentence
 from eta.fetch import fetch_work  # noqa: E402
 from eta.judge import judge_pair, make_role_classifier  # noqa: E402
 from eta.llm import DEFAULT_MODELS, KEY_ENV, available_providers, get_llm, provider_name  # noqa: E402
-from eta.recommend import recommend_for_claim  # noqa: E402
+from eta.recommend import MIN_CLAIM_CHARS, recommend_for_claim  # noqa: E402
 from eta.rules import compute_metrics, recommend_targets  # noqa: E402
 from eta.schema import (ClaimRecommendations, Extracted, InTextCitation, Judgment, Reference, Result,  # noqa: E402
                         Sentence, VerdictChange, Work)
@@ -103,7 +103,8 @@ class ResultIn(BaseModel):
 
 @app.post("/api/py/targets")
 def api_targets(body: ResultIn) -> list[dict]:
-    return [{"claim_id": c, "claim_text": t, "reason_needed": r} for c, t, r in recommend_targets(body.result)]
+    return [{"claim_id": c, "claim_text": t, "reason_needed": r} for c, t, r in recommend_targets(body.result)
+            if len(t) >= MIN_CLAIM_CHARS]
 
 
 @app.post("/api/py/metrics")

@@ -107,8 +107,11 @@ def judge_pair(claim: Sentence, cit: InTextCitation, work: Optional[Work], llm: 
 
     pages = load_pdf_pages(work.pdf_path)
     index = PageIndex(pages)
-    base = dict(claim=claim.text, section=claim.section, author=cit.author, year=cit.year,
-                title=work.title, source=source_with_page_markers(pages))
+    surnames = [a.split()[-1] for a in work.authors if a.strip()]
+    authors = (surnames[0] + (" et al." if len(surnames) > 2 else f", {surnames[1]}" if len(surnames) == 2 else "")
+               if surnames else cit.author)
+    base = dict(claim=claim.text, section=claim.section, cite_mark=cit.raw if ("(" in cit.raw or cit.raw.startswith("[")) else f"({cit.raw})",
+                authors=authors, year=work.year or cit.year, title=work.title, source=source_with_page_markers(pages))
 
     out = _ask(llm, JUDGE_PROMPT.format(retry_note="", **base))
     page = index.find_page(out.evidence_quote) if out and out.evidence_quote else None

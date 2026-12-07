@@ -38,6 +38,7 @@ async function pool<T, R>(items: T[], n: number, fn: (t: T, i: number) => Promis
 
 /** eta.extract.ref_key 와 같은 규칙 */
 export function refKey(author: string, year: string): string {
+  if (author.startsWith("#")) return `num|${author.slice(1)}`;
   const name = author.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]/g, "");
   return `${name}|${year}`;
 }

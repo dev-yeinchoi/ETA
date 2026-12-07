@@ -153,14 +153,14 @@ def render_claims(res: Result) -> None:
 
     table = pd.DataFrame([{
         "섹션": j.section, "주장": j.claim_text[:70] + ("…" if len(j.claim_text) > 70 else ""),
-        "인용": f"{j.citation.author} ({j.citation.year})", "판정": VERDICT_KO[j.verdict],
+        "인용": j.citation.raw, "판정": VERDICT_KO[j.verdict],
         "경고": ", ".join([f.split(" ")[0] for f in (FLAG_KO[x] for x in j.overclaim_flags)]
                           + (["2차 인용"] if j.secondary_citation else []) + (["철회"] if j.retracted else [])),
         "확인": "✓" if (j.claim_id, j.ref_key) in confirmed else "",
     } for j in shown])
     st.dataframe(table, width="stretch", hide_index=True)
 
-    labels = [f"{j.claim_id} · {j.citation.author} ({j.citation.year}) · {VERDICT_KO[j.verdict]} · {j.claim_text[:40]}" for j in shown]
+    labels = [f"{j.claim_id} · {j.citation.raw} · {VERDICT_KO[j.verdict]} · {j.claim_text[:40]}" for j in shown]
     idx = st.selectbox("자세히 볼 주장", range(len(shown)), format_func=lambda i: labels[i])
     j = shown[idx]
     key = (j.claim_id, j.ref_key)

@@ -3,7 +3,7 @@
 프롬프트를 바꾸면 PROMPT_VERSION을 올린다(판정 캐시 키에 들어간다).
 """
 
-PROMPT_VERSION = "2026-12-07.1"
+PROMPT_VERSION = "2026-12-07.2"
 
 ROLE_PROMPT = """아래는 연구 원고의 문장 목록이다. 각 문장의 역할을 하나만 고른다.
 - prior_work: 선행연구나 일반적 사실에 대한 주장
@@ -36,12 +36,12 @@ JUDGE_PROMPT = """너는 연구 원고의 인용을 검증하는 조교다. [주
 - evidence_hedged: 근거 문장이 유보 표현(may, suggest, seemingly 등)이면 true
 - generalization_gap: 주장의 대상이 근거의 표본·과제·맥락보다 넓으면 true
 - reason, limitation: 한국어 한 문장씩
-- suggested_sentence: verdict에 맞는 강도로 주장을 다시 쓴 한국어 문장. 끝에 ({author}, {year}) 형식의 인용을 붙인다.
+- suggested_sentence: verdict에 맞는 강도로 주장을 다시 쓴 한국어 문장. 끝에 원고의 인용 표기 {cite_mark}를 그대로 붙인다.
 - 페이지 번호는 쓰지 않는다.
 {retry_note}
 [주장] {claim}
 [주장 섹션] {section}
-[인용] {author}, {year}, {title}
+[인용] {cite_mark} → {authors}, {year}, {title}
 [인용 논문 원문]
 {source}
 """
@@ -59,7 +59,8 @@ QUERY_PROMPT = """아래 [주장]을 뒷받침할 선행연구를 찾기 위한 
 RANK_PROMPT = """아래 [후보]는 OpenAlex 검색 결과다. [주장]을 가장 직접 뒷받침할 논문을 최대 3편 고른다.
 - 반드시 후보의 openalex_id만 쓴다. 후보에 없는 논문을 만들지 않는다.
 - 주장과 같은 변수 관계를 다루고 경험적 근거를 제시하는 논문을 우선한다.
-- 각 논문에 why(한국어 한 문장)와 suggested_sentence(주장을 그 논문으로 뒷받침하는 한국어 문장, 끝에 (첫저자 성, 연도))를 붙인다.
+- 근거로 쓸 수 없는 후보(주제만 비슷하거나, 주장과 다른 대상·맥락만 다루는 논문)는 고르지 않는다. 고를 것이 없으면 빈 목록을 낸다.
+- 각 논문에 why(한국어 한 문장: 이 논문의 어떤 결과가 주장을 뒷받침하는지)와 suggested_sentence(그 논문으로 뒷받침되는 강도로 쓴 한국어 문장, 끝에 후보에 적힌 '인용 표기'를 그대로 붙임)를 붙인다.
 - 적합한 후보가 3편보다 적으면 있는 만큼만 낸다.
 출력: [{{"openalex_id": ..., "why": ..., "suggested_sentence": ...}}]
 

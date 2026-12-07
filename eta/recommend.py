@@ -10,6 +10,8 @@ from .fetch import abstract_from_index, get_json
 from .llm import JSONModel
 from .prompts import QUERY_PROMPT, RANK_PROMPT
 from .rules import recommend_targets
+
+MIN_CLAIM_CHARS = 20   # 이보다 짧은 문장(조각)에는 추천을 만들지 않는다
 from .schema import ClaimRecommendations, Recommendation, Result
 
 MAX_CLAIMS = 12          # 한 번에 추천을 만들 주장 수 상한 (시간·비용)
@@ -62,8 +64,13 @@ def recommend_for_claim(claim: str, llm: JSONModel, exclude_dois: set[str]) -> l
     cands = search_candidates(queries, exclude_dois)
     if not cands:
         return []
+    def mark(w: dict) -> str:
+        names = [a.get("author", {}).get("display_name", "") for a in w.get("authorships", [])]
+        sur = names[0].split()[-1] if names and names[0] else "?"
+        return f"({sur}{' et al.' if len(names) > 2 else ''}, {w.get('publication_year')})"
+
     listing = "\n".join(
-        f"- openalex_id: {_short_id(w['id'])} | {w.get('title')} ({w.get('publication_year')}) | 피인용 {w.get('cited_by_count')}"
+        f"- openalex_id: {_short_id(w['id'])} | 인용 표기: {mark(w)} | {w.get('title')} ({w.get('publication_year')}) | 피인용 {w.get('cited_by_count')}"
         f" | 초록: {abstract_from_index(w.get('abstract_inverted_index'))[:600]}"
         for w in cands
     )
@@ -81,7 +88,7 @@ def recommend_for_claim(claim: str, llm: JSONModel, exclude_dois: set[str]) -> l
 
 
 def recommend_all(res: Result, llm: JSONModel, max_claims: Optional[int] = MAX_CLAIMS) -> list[ClaimRecommendations]:
-    targets = recommend_targets(res)[: max_claims or None]
+    targets = [t for t in recommend_targets(res) if len(t[1]) >= MIN_CLAIM_CHARS][: max_claims or None]
     exclude = {(w.doi or "").lower() for w in res.works if w.doi}
 
     def run(t):
