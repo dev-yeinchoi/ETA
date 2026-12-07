@@ -154,3 +154,19 @@ def test_no_long_dash():
     em, en = "\u2014", "\u2013"
     assert no_long_dash(f"설명은 신뢰를 높인다 {em} 다만 표본이 작다") == "설명은 신뢰를 높인다, 다만 표본이 작다"
     assert em not in no_long_dash(f"a{em}b") and en not in no_long_dash(f"pp. 1{en}5")
+
+
+def test_strictness_changes_prompt_and_cache(pdf):
+    claim, cit = _claim()
+    seen = []
+
+    class Spy(FakeLLM):
+        def json(self, prompt, schema=None):
+            seen.append(prompt)
+            return super().json(prompt, schema)
+
+    llm = Spy()
+    judge_pair(claim, cit, _work(pdf), llm, strictness="standard")
+    judge_pair(claim, cit, _work(pdf), llm, strictness="lenient")
+    assert len(seen) == 2                                   # 기준이 다르면 캐시를 따로 쓴다
+    assert "실질적 차이" in seen[0] and "핵심 방향을 뒷받침" in seen[1]

@@ -146,3 +146,4 @@ class Result(BaseModel):
     recommendations: list[ClaimRecommendations] = Field(default_factory=list)
     changes: list[VerdictChange] = Field(default_factory=list)
     compared_with: Optional[str] = None
+    strictness: str = "standard"        # 판정 기준: standard(표준) | lenient(관대)
