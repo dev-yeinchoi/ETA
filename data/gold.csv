@@ -1,0 +1,13 @@
+pair_id,version,claim_key,claim_text,cited_author,cited_year,expected_verdict,expected_pages,expected_flags,note
+P1,v2,C1,"AI 예측에 확신도 점수를 함께 보여주면 사용자의 신뢰가 사례별로 적절히 조정된다 (Zhang et al., 2020).",Zhang,2020,support,1;6,,초록과 실험 1 결과: 확신도 표시가 신뢰 조정을 도움
+P2,v2,C2,"그러나 확신도로 신뢰를 조정하는 것만으로는 사람과 AI가 함께 내리는 결정의 정확도가 반드시 높아지지는 않는다 (Zhang et al., 2020).",Zhang,2020,support,1;6;7,,초록과 결과: 신뢰 조정만으로는 정확도가 오르지 않음
+P3,v2,C3,"AI가 추천 이유를 설명하면 사용자는 AI의 추천을 더 많이 받아들인다 (Bansal et al., 2021).",Bansal,2021,support,1;2,,초록: 설명이 정오와 관계없이 수용 가능성을 높임
+P4,v2,C4,"AI가 추천 이유를 설명하면 사람–AI 팀의 의사결정 정확도가 향상된다 (Bansal et al., 2021).",Bansal,2021,not_support,,,반대 결과: 팀 성과 향상은 설명으로 커지지 않음 (일부러 과장한 수정 문장)
+P5,v2,C5,"모델의 내부 구조를 투명하게 보여주면 사람들은 모델의 예측을 더 잘 따른다 (Poursabzi-Sangdeh et al., 2021).",Poursabzi-Sangdeh,2021,not_support,,,반대 결과: 예측을 더 잘 따르지 않음
+P6,v2,C7,"투명한 모델은 사용자가 모델의 예측을 더 잘 예상하게 한다 (Poursabzi-Sangdeh et al., 2021).",Poursabzi-Sangdeh,2021,partial,1;3;4;5,,범위가 좁음: '투명하고 특징이 적은' 모델에서만 확인
+P7,v2,C8,"설명은 모든 의사결정 상황에서 사람들이 AI를 과도하게 신뢰하게 만든다 (Bansal et al., 2021).",Bansal,2021,partial,1;2,generalization,일반화 과장: 세 가지 과제에서만 확인 (일부러 과장한 수정 문장)
+P8,v2,C9,"모델을 투명하게 보여주면 정보 과부하 때문에 사용자가 모델의 큰 오류를 알아차리지 못한다 (Poursabzi-Sangdeh et al., 2021).",Poursabzi-Sangdeh,2021,partial,1;4;5,certainty,원인은 유보적('seemingly')이고 후속 실험에서는 재현되지 않음
+P9,v2,C10,"여러 연구에서 AI가 추천을 설명하면 사람–AI 팀의 정확도가 사람 혼자일 때보다 높아지는 것으로 보고되었다 (Bansal et al., 2021).",Bansal,2021,not_support,,,2차 인용: 근거 문장은 Bansal이 다른 문헌을 요약한 서론 문장이고 Bansal 자신의 결과는 아님
+P10,v2,C6,"추천 시스템이 설명을 제공하면 사용자의 신뢰가 높아진다 (Kunkel et al., 2019).",Kunkel,2019,unverifiable,,,오픈 액세스 원문이 없어 자동 확보 불가
+V1,v1,C4,"AI의 설명은 사용자가 AI 추천을 받아들이는 비율을 높였지만, 사람–AI 팀의 정확도를 높이지는 않았다 (Bansal et al., 2021).",Bansal,2021,support,1;2,,수정 전 문장: 버전 비교에서 support → not_support로 바뀌어야 함
+V2,v1,C8,"세 가지 과제에서 설명은 AI가 틀린 경우에도 사람들이 AI 추천을 따르게 만들었다 (Bansal et al., 2021).",Bansal,2021,support,1;2,,수정 전 문장: 버전 비교에서 support → partial로 바뀌어야 함
