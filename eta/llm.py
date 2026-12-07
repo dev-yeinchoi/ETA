@@ -38,7 +38,10 @@ class GeminiLLM:
         raise RuntimeError(f"Gemini 호출 실패: {last_err}")
 
 
-def get_llm() -> Optional[GeminiLLM]:
+def get_llm():
+    if os.environ.get("ETA_FAKE_LLM") == "1":  # 로컬 화면 확인용 가짜 모델 (키 없이)
+        from tests.fake_llm import FakeLLM
+        return FakeLLM()
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         return None

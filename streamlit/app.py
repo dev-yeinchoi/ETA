@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import sys
 import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # 저장소 루트의 eta 패키지
 
 import pandas as pd
 import streamlit as st
