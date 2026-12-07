@@ -1,10 +1,12 @@
-// 분석 흐름: 추출 → 원문 확보 → 판정 → 추천 → 버전 비교. 단계마다 Python API(/api/py/*)를 부른다.
+// 분석 흐름: 추출 → 원문 확보 → 판정 → 추천. 단계마다 Python API(/api/py/*)를 부른다.
 import type { ClaimRecommendations, Extracted, Judgment, Metrics, Result, Work } from "./types";
 
 const MAX_RECOMMEND_CLAIMS = 12;
 
 export type Step = "extract" | "fetch" | "judge" | "recommend";
 export type Progress = (step: string, done: number, total: number, stage?: Step) => void;
+/** 분석 중에 하나씩 끝나는 결과. 진행 화면의 실시간 피드에 쓴다. */
+export type FeedEvent = { kind: "work"; work: Work } | { kind: "judgment"; judgment: Judgment };
 
 async function post<T>(path: string, body: unknown): Promise<T> {
   const r = await fetch(`/api/py/${path}`, {
@@ -67,7 +69,10 @@ async function extractFile(file: File): Promise<Extracted> {
   return r.json();
 }
 
-export async function analyze(file: File, opts: { recommend: boolean }, progress: Progress): Promise<Result> {
+export async function analyze(
+  file: File, opts: { recommend: boolean; onFeed?: (e: FeedEvent) => void }, progress: Progress,
+): Promise<Result> {
+  const feed = opts.onFeed ?? (() => {});
   progress("원고에서 문장, 인용, 참고문헌을 읽는 중", 0, 1, "extract");
   const ex = await extractFile(file);
   const result: Result = { filename: ex.filename, model: "", extracted: ex, works: [], judgments: [], recommendations: [], changes: [] };
@@ -86,12 +91,17 @@ export async function analyze(file: File, opts: { recommend: boolean }, progress
     progress(`인용 논문 ${keys.length}편의 원문을 찾는 중`, 0, keys.length, "fetch");
     result.works = await pool(keys, 4, async (k): Promise<Work> => {
       const ref = refs.get(k);
-      if (!ref) return { ref_key: k, status: "not_found", title: "", authors: [], is_retracted: false, abstract: "" };
-      try {
-        return await post<Work>("fetch", { reference: ref });
-      } catch {
-        return { ref_key: k, status: "not_found", title: ref.title, authors: [], is_retracted: false, abstract: "" };
+      let w: Work;
+      if (!ref) w = { ref_key: k, status: "not_found", title: "", authors: [], is_retracted: false, abstract: "" };
+      else {
+        try {
+          w = await post<Work>("fetch", { reference: ref });
+        } catch {
+          w = { ref_key: k, status: "not_found", title: ref.title, authors: [], is_retracted: false, abstract: "" };
+        }
       }
+      feed({ kind: "work", work: w });
+      return w;
     }, () => progress(`인용 논문 원문 찾기 ${++done}/${keys.length}`, done, keys.length, "fetch"));
 
     const byKey = new Map(result.works.map((w) => [w.ref_key, w]));
@@ -100,16 +110,19 @@ export async function analyze(file: File, opts: { recommend: boolean }, progress
     progress(`주장-인용 쌍 ${tasks.length}개를 판정하는 중`, 0, tasks.length, "judge");
     result.judgments = await pool(tasks, 4, async ({ s, c }): Promise<Judgment> => {
       const key = refKey(c.author, c.year);
+      let j: Judgment;
       try {
-        return await post<Judgment>("judge", { sentence: s, citation: c, work: byKey.get(key) ?? null });
+        j = await post<Judgment>("judge", { sentence: s, citation: c, work: byKey.get(key) ?? null });
       } catch (e) {
-        return {
+        j = {
           claim_id: s.id, section: s.section, claim_text: s.text, citation: c, ref_key: key, work_title: byKey.get(key)?.title ?? "",
           retracted: false, verdict: "unverifiable", evidence_quote: "", secondary_citation: false, quote_verified: false,
           overclaim_flags: [], reason: `판정 요청이 실패했습니다: ${(e as Error).message}`, limitation: "", suggested_sentence: "",
           abstract: "", user_confirmed: false,
         };
       }
+      feed({ kind: "judgment", judgment: j });
+      return j;
     }, () => progress(`주장-인용 쌍 판정 ${++done}/${tasks.length}`, done, tasks.length, "judge"));
   }
 

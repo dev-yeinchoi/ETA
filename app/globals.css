@@ -190,3 +190,61 @@ td.nowrap { white-space: nowrap; }
 .hist-main .fname { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist-stats { display: flex; gap: 14px; margin-top: 8px; font-size: 13px; color: var(--ink2); }
 .hist-item .btn { margin: 10px 8px 0 0; }
+
+/* 실시간 피드 */
+.progress-card.wide { max-width: 760px; }
+.feed { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px; }
+.feed-tally .legend b { color: var(--ink); }
+.feed-list { list-style: none; padding: 0; margin: 14px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.feed-item { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; animation: feedin 0.35s ease-out; background: white; }
+.feed-item:nth-child(n+4) { opacity: 0.6; }
+.feed-item:nth-child(n+6) { opacity: 0.3; }
+.feed-item .fh { display: flex; gap: 8px; align-items: center; }
+.feed-item .fc { font-size: 13.5px; margin-top: 5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.feed-item .fq { font-family: Georgia, "Times New Roman", serif; font-size: 13px; color: var(--ink2); margin-top: 4px; border-left: 3px solid var(--primary); padding-left: 10px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.feed-item.work { display: flex; gap: 10px; align-items: center; padding: 7px 12px; }
+.feed-item.work .fw { font-size: 13px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.badge.outline.good { color: var(--support); border-color: #b7d8b9; }
+@keyframes feedin { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+
+/* 섹션별, 논문별 그림 */
+.charts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+@media (max-width: 900px) { .charts { grid-template-columns: 1fr; } }
+.ch { margin: 0; font-size: 14.5px; }
+.srow { display: grid; grid-template-columns: 150px 1fr 96px; gap: 10px; align-items: center; margin-top: 9px; font-size: 13px; }
+.srow .sl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink2); }
+.srow .sbar { background: var(--soft); border-radius: 5px; height: 14px; overflow: hidden; }
+.srow .sfill { display: flex; height: 100%; border-radius: 5px; overflow: hidden; transition: width 0.4s; }
+.srow .sn { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.sole { color: var(--partial); margin-left: 6px; font-weight: 600; }
+
+/* 원고 보기 */
+.mlegend { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; font-size: 13px; color: var(--ink2); margin-bottom: 10px; }
+.mlegend i { display: inline-block; width: 14px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.ms-support { background: #dcefdd; }
+.ms-partial { background: #fbecc4; }
+.ms-not_support { background: #f8d4d4; }
+.ms-unverifiable { background: #e6e8eb; }
+.ms-gap { background: transparent; border-bottom: 2px dashed var(--not_support); }
+.mlegend i.ms-gap { border: 1.5px dashed var(--not_support); height: 10px; }
+.minimap { display: flex; height: 18px; gap: 1px; margin-bottom: 12px; border-radius: 6px; overflow: hidden; background: var(--soft); }
+.minimap .mm { flex: 1; min-width: 1px; border: none; padding: 0; background: transparent; cursor: default; }
+.minimap .mm[class*="ms-"] { cursor: pointer; }
+.minimap .mm.ms-support { background: var(--support); }
+.minimap .mm.ms-partial { background: var(--partial); }
+.minimap .mm.ms-not_support { background: var(--not_support); }
+.minimap .mm.ms-unverifiable { background: var(--unverifiable); }
+.minimap .mm.ms-gap { background: #f1b3b3; border: none; }
+.manuscript { max-height: calc(100vh - 220px); overflow-y: auto; padding: 28px 40px; }
+.manuscript .msec h4 { font-size: 13px; color: var(--muted); text-transform: none; margin: 18px 0 6px; font-weight: 700; }
+.manuscript .msec:first-child h4 { margin-top: 0; }
+.manuscript p { font-family: Georgia, "Times New Roman", "Noto Serif KR", serif; font-size: 15px; line-height: 1.9; color: var(--ink2); margin: 0 0 12px; max-width: 860px; }
+.manuscript .ms { border-radius: 3px; padding: 1px 2px; color: var(--ink); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.manuscript .ms[role="button"] { cursor: pointer; }
+.manuscript .ms[role="button"]:hover { outline: 2px solid var(--primary); }
+.manuscript .msdots { display: inline-flex; gap: 2px; margin-left: 3px; vertical-align: super; }
+.manuscript .msdots .vdot { width: 6px; height: 6px; }
+.manuscript .msrec { font-family: system-ui, sans-serif; font-size: 10px; color: var(--primary); margin-left: 3px; font-weight: 700; }
+.manuscript .flash .ms { outline: 3px solid var(--primary); transition: outline 0.2s; }
+.gapseg { background: repeating-linear-gradient(135deg, var(--not_support) 0 3px, #f8d4d4 3px 6px); }
+.gapn { color: var(--not_support); }

@@ -28,13 +28,20 @@ function Copy({ text }: { text: string }) {
   );
 }
 
-type Tab = "claims" | "recs" | "papers";
+type Tab = "claims" | "manuscript" | "recs" | "papers";
+
+/** 주장 하나의 대표 판정: 지지가 하나라도 있으면 지지, 아니면 부분 지지, 지지 안 함, 확인 불가 순 */
+function claimVerdict(pairs: Judgment[]): Verdict {
+  for (const v of VERDICTS) if (pairs.some((p) => p.verdict === v)) return v;
+  return "unverifiable";
+}
 
 export default function Dashboard({ result, onChange }: { result: Result; onChange: (r: Result) => void }) {
   const [m, setM] = useState<Metrics | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const hasCitations = result.judgments.length > 0;
   const [tab, setTab] = useState<Tab>(hasCitations ? "claims" : "recs");
+  const [focus, setFocus] = useState<string | null>(null);
 
   useEffect(() => {
     setM(null);
@@ -50,6 +57,7 @@ export default function Dashboard({ result, onChange }: { result: Result; onChan
   const recCount = result.recommendations.filter((r) => r.recommendations.length > 0).length;
   const tabs: { key: Tab; label: string; count?: number; show: boolean }[] = [
     { key: "claims", label: "인용 검증", count: result.judgments.length, show: hasCitations },
+    { key: "manuscript", label: "원고 보기", show: true },
     { key: "recs", label: "보강이 필요한 주장", count: result.recommendations.length, show: true },
     { key: "papers", label: "인용 논문", count: result.works.length, show: result.works.length > 0 },
   ];
@@ -57,6 +65,7 @@ export default function Dashboard({ result, onChange }: { result: Result; onChan
   return (
     <>
       <Summary result={result} m={m} recCount={recCount} />
+      {hasCitations && <Charts result={result} m={m} />}
       <nav className="tabs">
         {tabs.filter((t) => t.show).map((t) => (
           <button key={t.key} className={`tab${tab === t.key ? " on" : ""}`} onClick={() => setTab(t.key)}>
@@ -64,7 +73,8 @@ export default function Dashboard({ result, onChange }: { result: Result; onChan
           </button>
         ))}
       </nav>
-      {tab === "claims" && <ClaimsView result={result} onChange={onChange} />}
+      {tab === "claims" && <ClaimsView result={result} onChange={onChange} initial={focus} />}
+      {tab === "manuscript" && <ManuscriptView result={result} m={m} onOpen={(id) => { setFocus(id); setTab("claims"); setTimeout(() => document.querySelector(".tabs")?.scrollIntoView({ behavior: "smooth" }), 50); }} />}
       {tab === "recs" && <RecsView result={result} />}
       {tab === "papers" && <PapersView result={result} m={m} />}
     </>
@@ -134,15 +144,175 @@ function Summary({ result, m, recCount }: { result: Result; m: Metrics; recCount
   );
 }
 
+/* ---------------- 섹션별, 논문별 그림 ---------------- */
+
+function StackRow({ label, title, d, max, extra, gap = 0 }: {
+  label: string; title?: string; d: Record<Verdict, number>; max: number; extra?: React.ReactNode; gap?: number;
+}) {
+  const total = VERDICTS.reduce((a, v) => a + d[v], 0);
+  return (
+    <div className="srow" title={title}>
+      <div className="sl">{label}</div>
+      <div className="sbar">
+        <div className="sfill" style={{ width: `${(100 * (total + gap)) / max}%` }}>
+          {VERDICTS.filter((v) => d[v]).map((v) => (
+            <div key={v} title={`${VERDICT_KO[v]} ${d[v]}`} style={{ flex: d[v], background: `var(--${v})` }} />
+          ))}
+          {gap > 0 && <div className="gapseg" title={`근거 공백 ${gap}`} style={{ flex: gap }} />}
+        </div>
+      </div>
+      <div className="sn">{total}{gap > 0 && <span className="gapn" title="인용 없는 선행연구 주장"> +공백 {gap}</span>}{extra}</div>
+    </div>
+  );
+}
+
+function Charts({ result, m }: { result: Result; m: Metrics }) {
+  const empty = (): Record<Verdict, number> => ({ support: 0, partial: 0, not_support: 0, unverifiable: 0 });
+  // 섹션: 원고에 나온 순서대로. 판정이나 근거 공백이 있는 섹션만
+  const gapBy: Record<string, number> = {};
+  m.gaps.forEach((g) => { gapBy[g.section] = (gapBy[g.section] ?? 0) + 1; });
+  const order: string[] = [];
+  const add = (k: string) => { if ((m.section_dist[k] || gapBy[k]) && !order.includes(k)) order.push(k); };
+  result.extracted.sentences.forEach((s) => add(s.section));
+  Object.keys(m.section_dist).forEach(add);
+  const secs = order.map((k) => ({ k, d: { ...empty(), ...m.section_dist[k] }, gap: gapBy[k] ?? 0 }));
+  const secMax = Math.max(1, ...secs.map((x) => VERDICTS.reduce((a, v) => a + x.d[v], 0) + x.gap));
+
+  // 논문: 많이 인용된 순서로 상위 8편
+  const works = new Map(result.works.map((w) => [w.ref_key, w]));
+  const byWork = new Map<string, { raw: string; d: Record<Verdict, number> }>();
+  result.judgments.forEach((j) => {
+    if (!byWork.has(j.ref_key)) byWork.set(j.ref_key, { raw: j.citation.raw, d: empty() });
+    byWork.get(j.ref_key)!.d[j.verdict]++;
+  });
+  const papers = [...byWork.entries()]
+    .map(([k, x]) => ({ k, ...x, total: VERDICTS.reduce((a, v) => a + x.d[v], 0) }))
+    .sort((a, b) => b.total - a.total).slice(0, 8);
+  const papMax = Math.max(1, ...papers.map((p) => p.total));
+  const short = (raw: string) => raw.replace(/^[(\[]|[)\]]$/g, "");
+
+  return (
+    <section className="charts">
+      <div className="card">
+        <h3 className="ch">섹션별 판정</h3>
+        <p className="meta" style={{ marginTop: 0 }}>어느 부분의 인용이 약한지 봅니다. 빗금은 인용 없는 선행연구 주장입니다.</p>
+        {secs.map((x) => <StackRow key={x.k} label={x.k} d={x.d} gap={x.gap} max={secMax} />)}
+      </div>
+      <div className="card">
+        <h3 className="ch">많이 기대는 논문</h3>
+        <p className="meta" style={{ marginTop: 0 }}>인용 횟수가 많은 논문과 그 판정입니다. ★ 는 이 논문만이 근거인 주장 수입니다.</p>
+        {papers.map((p) => {
+          const sole = m.sole_support[p.k] ?? 0;
+          const t = cleanTitle(works.get(p.k)?.title ?? "");
+          return <StackRow key={p.k} label={short(p.raw)} title={t} d={p.d} max={papMax}
+            extra={sole > 0 ? <span className="sole" title="이 논문이 유일한 '지지' 근거인 주장">★{sole}</span> : null} />;
+        })}
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- 원고 보기 ---------------- */
+
+function ManuscriptView({ result, m, onOpen }: { result: Result; m: Metrics; onOpen: (claimId: string) => void }) {
+  const byClaim = useMemo(() => {
+    const map = new Map<string, Judgment[]>();
+    result.judgments.forEach((j) => map.set(j.claim_id, [...(map.get(j.claim_id) ?? []), j]));
+    return map;
+  }, [result.judgments]);
+  const gaps = useMemo(() => new Set(m.gaps.map((g) => g.id)), [m.gaps]);
+  const recs = useMemo(() => new Set(result.recommendations.filter((r) => r.recommendations.length).map((r) => r.claim_id)), [result.recommendations]);
+  const [onlyMarked, setOnlyMarked] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  // 섹션 → 문단 → 문장
+  const sections: { name: string; paras: { n: number; sents: typeof result.extracted.sentences }[] }[] = [];
+  for (const s of result.extracted.sentences) {
+    let sec = sections[sections.length - 1];
+    if (!sec || sec.name !== s.section) { sec = { name: s.section, paras: [] }; sections.push(sec); }
+    let p = sec.paras[sec.paras.length - 1];
+    if (!p || p.n !== s.paragraph) { p = { n: s.paragraph, sents: [] }; sec.paras.push(p); }
+    p.sents.push(s);
+  }
+
+  const kindOf = (id: string): Verdict | "gap" | null => {
+    const ps = byClaim.get(id);
+    if (ps?.length) return claimVerdict(ps);
+    return gaps.has(id) ? "gap" : null;
+  };
+  const counts: Record<string, number> = {};
+  result.extracted.sentences.forEach((s) => { const k = kindOf(s.id); if (k) counts[k] = (counts[k] ?? 0) + 1; });
+
+  const jump = (id: string) => {
+    const el = bodyRef.current?.querySelector(`[data-sid="${CSS.escape(id)}"]`) as HTMLElement | null;
+    el?.scrollIntoView({ block: "center", behavior: "smooth" });
+    el?.classList.add("flash");
+    setTimeout(() => el?.classList.remove("flash"), 1200);
+  };
+
+  return (
+    <div>
+      <div className="mlegend">
+        {VERDICTS.map((v) => counts[v] ? <span key={v}><i className={`ms-${v}`} />{VERDICT_KO[v]} {counts[v]}</span> : null)}
+        {counts.gap ? <span><i className="ms-gap" />근거 공백 {counts.gap}</span> : null}
+        <span className="meta" style={{ margin: 0 }}>색칠된 문장을 누르면 판정 상세로 갑니다.</span>
+        <label className="confirm" style={{ marginLeft: "auto" }}><input type="checkbox" checked={onlyMarked} onChange={(e) => setOnlyMarked(e.target.checked)} />표시된 문단만</label>
+      </div>
+      <div className="minimap" title="원고 전체에서 인용 문장의 위치">
+        {result.extracted.sentences.map((s) => {
+          const k = kindOf(s.id);
+          return <button key={s.id} className={`mm${k ? ` ms-${k}` : ""}`} onClick={() => k && jump(s.id)} title={k ? s.text.slice(0, 80) : undefined} tabIndex={-1} />;
+        })}
+      </div>
+      <div className="card manuscript" ref={bodyRef}>
+        {sections.map((sec, i) => {
+          const paras = onlyMarked ? sec.paras.filter((p) => p.sents.some((s) => kindOf(s.id))) : sec.paras;
+          if (!paras.length) return null;
+          return (
+            <div key={i} className="msec">
+              <h4>{sec.name}</h4>
+              {paras.map((p) => (
+                <p key={p.n}>
+                  {p.sents.map((s) => {
+                    const k = kindOf(s.id);
+                    if (!k) return <span key={s.id} data-sid={s.id}>{s.text} </span>;
+                    const pairs = byClaim.get(s.id) ?? [];
+                    const tip = k === "gap" ? "인용 없는 선행연구 주장" : pairs.map((j) => `${j.citation.raw}: ${VERDICT_KO[j.verdict]}`).join("\n");
+                    return (
+                      <span key={s.id} data-sid={s.id}>
+                        <span className={`ms ms-${k}`} title={tip} role={k !== "gap" ? "button" : undefined}
+                          onClick={() => { if (k !== "gap") onOpen(s.id); }}>
+                          {s.text}
+                          {pairs.length > 0 && <sup className="msdots">{pairs.map((j) => <Dot key={j.ref_key} v={j.verdict} />)}</sup>}
+                          {recs.has(s.id) && <sup className="msrec" title="추천 논문이 있습니다">추천</sup>}
+                        </span>{" "}
+                      </span>
+                    );
+                  })}
+                </p>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /* ---------------- 인용 검증 ---------------- */
 
 type ClaimGroup = { id: string; section: string; text: string; pairs: Judgment[] };
 
-function ClaimsView({ result, onChange }: { result: Result; onChange: (r: Result) => void }) {
+function ClaimsView({ result, onChange, initial }: { result: Result; onChange: (r: Result) => void; initial?: string | null }) {
   const [picked, setPicked] = useState<Verdict[]>([...VERDICTS]);
   const [warnOnly, setWarnOnly] = useState(false);
   const [todoOnly, setTodoOnly] = useState(false);
-  const [sel, setSel] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(() => {
+    if (!initial) return null;
+    const ps = result.judgments.filter((j) => j.claim_id === initial);
+    const p = ps.find((j) => j.verdict !== "unverifiable") ?? ps[0];
+    return p ? pairKey(p) : null;
+  });
   const listRef = useRef<HTMLDivElement>(null);
   const works = useMemo(() => new Map(result.works.map((w) => [w.ref_key, w])), [result.works]);
 
