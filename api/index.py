@@ -20,7 +20,7 @@ from eta.compare import compare_results  # noqa: E402
 from eta.extract import ALLOWED_SUFFIXES, UnsupportedFile, extract, gap_sentences  # noqa: E402
 from eta.fetch import fetch_work  # noqa: E402
 from eta.judge import judge_pair, make_role_classifier  # noqa: E402
-from eta.llm import DEFAULT_MODEL, get_llm  # noqa: E402
+from eta.llm import DEFAULT_MODELS, KEY_ENV, available_providers, get_llm, provider_name  # noqa: E402
 from eta.recommend import recommend_for_claim  # noqa: E402
 from eta.rules import compute_metrics, recommend_targets  # noqa: E402
 from eta.schema import (ClaimRecommendations, Extracted, InTextCitation, Judgment, Reference, Result,  # noqa: E402
@@ -33,14 +33,16 @@ MAX_UPLOAD = 20 * 1024 * 1024
 def _llm_or_503():
     llm = get_llm()
     if llm is None:
-        raise HTTPException(503, "GEMINI_API_KEY가 설정되지 않았습니다. 저장된 결과만 볼 수 있습니다.")
+        raise HTTPException(503, f"{KEY_ENV[provider_name()]}가 설정되지 않았습니다. 저장된 결과만 볼 수 있습니다.")
     return llm
 
 
 @app.get("/api/py/health")
 def health() -> dict:
     llm = get_llm()
-    return {"llm": llm is not None, "model": getattr(llm, "model", None) or os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL}
+    p = provider_name()
+    return {"llm": llm is not None, "provider": p, "model": getattr(llm, "model", None) or DEFAULT_MODELS[p],
+            "available": available_providers()}
 
 
 @app.post("/api/py/extract")

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Dashboard from "./Dashboard";
-import { analyze, health } from "@/lib/run";
+import { analyze, health, type Health } from "@/lib/run";
 import type { Result } from "@/lib/types";
 
 type Saved = { file: string; label: string };
@@ -15,7 +15,7 @@ export default function Home() {
   const [step, setStep] = useState<{ text: string; frac: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
-  const [api, setApi] = useState<{ llm: boolean; model: string } | null | undefined>(undefined);
+  const [api, setApi] = useState<Health | null | undefined>(undefined);
   const [saved, setSaved] = useState<Saved[]>([]);
 
   useEffect(() => {
@@ -68,7 +68,7 @@ export default function Home() {
         </div>
         <div className="status">
           {api === undefined ? "서버 확인 중…" : api === null ? "⚠️ 분석 서버에 연결하지 못했습니다" :
-            api.llm ? <>✅ 판정 모델 <code>{api.model}</code></> : "⚠️ Gemini 키 없음 — 저장된 결과만 볼 수 있습니다"}
+            api.llm ? <>✅ 판정 모델 <code>{api.model}</code></> : `⚠️ ${api.provider} API 키 없음 — 저장된 결과만 볼 수 있습니다`}
         </div>
       </header>
 
