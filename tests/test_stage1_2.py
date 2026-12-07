@@ -127,3 +127,42 @@ def test_two_column_pdf_with_headers(tmp_path):
     assert not any("학술대회" in t or t.startswith("-") for t in texts)      # 머리말·쪽번호 제거
     assert any(t.startswith("맞춤형") and t.endswith("있다[1].") for t in texts)   # 줄을 이어 한 문장으로
     assert [r.key for r in ex.references] == ["num|1"] and ex.references[0].first_author == "Zhang"
+
+
+def test_real_chicago_reference_list_and_matching():
+    """실제 논문(MATA)의 참고문헌: 제목 없이 Chicago 형식으로 이어지는 40편과 본문 인용 43개."""
+    import json
+    from eta.extract import _looks_like_reference, match_references, ref_key
+    from eta.schema import InTextCitation
+    data = Path(__file__).resolve().parent / "data"
+    raws = json.loads((data / "chicago_refs.json").read_text())
+    assert all(_looks_like_reference(t) for t in raws)
+    refs = [parse_reference(t) for t in raws]
+    assert all(refs)
+    by = {r.key: r for r in refs}
+    assert by["braun|2006"].title == "Using Thematic Analysis in Psychology"
+    assert by["depaoli|2024"].first_author == "De Paoli"
+    cits = [InTextCitation(author=a, year=y, raw=r) for a, y, r in json.loads((data / "chicago_intext.json").read_text())
+            if not a.startswith("#")]
+    keys = {r.key for r in match_references(cits, refs)}
+    assert all(ref_key(c.author, c.year) in keys for c in cits)
+
+
+def test_headless_reference_list_in_docx(tmp_path):
+    from docx import Document
+    d = Document()
+    d.add_heading("1 Introduction", level=1)
+    d.add_paragraph("Thematic analysis is flexible (Braun and Clarke 2006, 2019).")
+    d.add_heading("9 Appendix", level=1)
+    d.add_paragraph("Prompt template [1] goes here.")
+    for t in ["Braun, Virginia, and Victoria Clarke. 2006. “Using Thematic Analysis in Psychology.” QRP 3 (2): 77–101.",
+              "Braun, Virginia, and Victoria Clarke. 2019. “Reflecting on Reflexive Thematic Analysis.” QRSEH 11 (4).",
+              "Wang, Xuezhi, Jason Wei, et al. 2023. Self-Consistency Improves Chain of Thought Reasoning. https://arxiv.org/abs/2203.11171."]:
+        d.add_paragraph(t)
+    f = tmp_path / "m.docx"
+    d.save(f)
+    ex = extract(f)
+    assert {r.key for r in ex.references} == {"braun|2006", "braun|2019", "wang|2023"}
+    assert not any("Self-Consistency" in s.text for s in ex.sentences)        # 참고문헌은 본문 문장에서 빠진다
+    assert [c.year for c in ex.sentences[0].citations] == ["2006", "2019"]
+    assert all(not c.author.startswith("#") for s in ex.sentences for c in s.citations)  # 부록의 [1]은 인용 아님

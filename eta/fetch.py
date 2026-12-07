@@ -110,23 +110,36 @@ def find_openalex(ref: Reference) -> tuple[Optional[dict], str]:
     return None, "title_mismatch"
 
 
-def pick_pdf_url(w: dict) -> tuple[Optional[str], Optional[str]]:
-    """오픈 액세스 PDF 주소와 판본. arXiv 판본을 먼저 고른다."""
-    locations = w.get("locations") or []
-    for loc in locations:
+def _arxiv_pdf(url: str) -> Optional[str]:
+    m = re.search(r"arxiv\.org/(?:abs|pdf)/([\w.\-/]+?)(?:v\d+)?(?:\.pdf)?$", url or "")
+    return f"https://arxiv.org/pdf/{m.group(1)}" if m else None
+
+
+def pdf_candidates(w: dict) -> list[tuple[str, str]]:
+    """오픈 액세스 PDF 후보 (주소, 판본). arXiv → 기관 저장소 → 출판사 순서로 시도한다.
+    출판사 사이트는 자동 다운로드를 막는 경우가 많아 뒤로 둔다."""
+    out: list[tuple[str, str]] = []
+    locs = [w.get("best_oa_location") or {}] + (w.get("locations") or [])
+    for loc in locs:
         for url in (loc.get("pdf_url"), loc.get("landing_page_url")):
-            if url and "arxiv.org" in url:
-                m = re.search(r"arxiv\.org/(?:abs|pdf)/([\w.\-/]+?)(?:v\d+)?(?:\.pdf)?$", url)
-                if m:
-                    return f"https://arxiv.org/pdf/{m.group(1)}", "arxiv"
-    best = w.get("best_oa_location") or {}
-    if best.get("pdf_url"):
-        src_type = ((best.get("source") or {}).get("type") or "")
-        return best["pdf_url"], "repository" if src_type == "repository" else "publisher"
-    for loc in locations:
-        if loc.get("is_oa") and loc.get("pdf_url"):
-            return loc["pdf_url"], "publisher"
-    return None, None
+            a = _arxiv_pdf(url or "") if url and "arxiv.org" in url else None
+            if a and (a, "arxiv") not in out:
+                out.append((a, "arxiv"))
+    for want in ("repository", "publisher"):
+        for loc in locs:
+            url = loc.get("pdf_url")
+            if not url or not (loc.get("is_oa") or loc is locs[0]) or any(u == url for u, _ in out):
+                continue
+            src = ((loc.get("source") or {}).get("type") or "")
+            kind = "repository" if src == "repository" else "publisher"
+            if kind == want:
+                out.append((url, kind))
+    return out
+
+
+def pick_pdf_url(w: dict) -> tuple[Optional[str], Optional[str]]:
+    c = pdf_candidates(w)
+    return c[0] if c else (None, None)
 
 
 def download_pdf(url: str, name: str) -> Optional[Path]:
@@ -167,13 +180,18 @@ def fetch_work(ref: Reference) -> Work:
         is_retracted=bool(w.get("is_retracted")),
         abstract=abstract_from_index(w.get("abstract_inverted_index")),
     )
-    url, version = pick_pdf_url(w)
-    if not url:
+    candidates = pdf_candidates(w)
+    if not candidates:
         work.status = "no_oa"
         return work
-    work.pdf_url, work.version = url, version  # type: ignore[assignment]
-    path = download_pdf(url, oid)
+    path = None
+    for url, version in candidates[:4]:
+        path = download_pdf(url, oid)
+        if path is not None:
+            work.pdf_url, work.version = url, version  # type: ignore[assignment]
+            break
     if path is None:
+        work.pdf_url, work.version = candidates[0]  # type: ignore[assignment]
         work.status = "download_failed"
         return work
     pages = load_pdf_pages(path)
