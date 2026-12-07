@@ -3,7 +3,7 @@
 사용:
   python scripts/evaluate.py                    # data/samples의 v1·v2를 분석하고 data/gold.csv로 채점
   python scripts/evaluate.py --rerun            # 캐시 없이 한 번 더 돌려 재실행 일치도 확인
-  python scripts/evaluate.py --save             # 결과를 data/results/에 저장 (데모 대비책용)
+  python scripts/evaluate.py --save             # 결과를 data/results/와 public/results/에 저장 (데모 대비책용)
 
 GEMINI_API_KEY가 필요하다.
 """
@@ -108,8 +108,17 @@ def main() -> None:
 
     if args.save:
         nocite = analyze(s / "draft_nocite.docx", llm, progress=say)
-        for name, r in [("demo_v1", v1), ("demo_v2_vs_v1", v2), ("demo_nocite", nocite)]:
+        import json
+        public = ROOT / "public" / "results"
+        public.mkdir(parents=True, exist_ok=True)
+        index = []
+        for name, label, r in [("demo_v2_vs_v1", "수정 후 원고 (이전 버전과 비교)", v2),
+                               ("demo_v1", "수정 전 원고", v1), ("demo_nocite", "인용 없는 원고", nocite)]:
             print("저장:", save_result(r, name))
+            (public / f"{name}.json").write_text(r.model_dump_json())
+            index.append({"file": f"{name}.json", "label": label})
+        (public / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1))
+        print("화면용 저장:", public)
 
 
 if __name__ == "__main__":

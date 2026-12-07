@@ -15,7 +15,7 @@ from typing import Callable, Optional
 from pydantic import BaseModel, ValidationError
 
 from .extract import ref_key
-from .fetch import cache_dir, load_pdf_pages
+from .fetch import cache_dir, ensure_pdf, load_pdf_pages
 from .llm import JSONModel
 from .prompts import JUDGE_PROMPT, PROMPT_VERSION, RETRY_NOTE, ROLE_PROMPT
 from .rules import overclaim_flags
@@ -96,7 +96,7 @@ def judge_pair(claim: Sentence, cit: InTextCitation, work: Optional[Work], llm: 
     key = ref_key(cit.author, cit.year)
     if work is None:
         return _unverifiable(claim, cit, key, None, STATUS_REASON["no_reference"])
-    if work.status != "ok" or not work.pdf_path:
+    if work.status != "ok" or not ensure_pdf(work):
         return _unverifiable(claim, cit, key, work, STATUS_REASON.get(work.status, "원문을 확보하지 못했습니다."))
 
     cfile = cache_dir() / "judgments" / f"{_cache_key(llm.model, claim.text, work, cit)}.json"

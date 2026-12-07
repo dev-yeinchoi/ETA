@@ -7,34 +7,40 @@
 
 기획 문서(PRD): https://claude.ai/artifact/AeJMYYhJsSsvqnXz3vfCrK
 
-## 실행
+## 실행 (로컬)
 
 ```bash
+# Python API
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env   # GEMINI_API_KEY, GEMINI_MODEL, OPENALEX_EMAIL 입력
-streamlit run app.py
+pip install -r requirements-dev.txt
+cp .env.example .env        # GEMINI_API_KEY, GEMINI_MODEL, OPENALEX_EMAIL 입력
+set -a; source .env; set +a
+npm run api                 # http://127.0.0.1:8000
+
+# 화면 (다른 터미널)
+npm install
+npm run dev                 # http://localhost:3000  (/api/py/* 요청은 8000번으로 넘어감)
 ```
 
-Python 3.11 이상. API 키는 `.env`(로컬) 또는 Streamlit Cloud의 Secrets에만 둔다.
+키 없이 화면만 확인하려면 `ETA_FAKE_LLM=1 npm run api`로 가짜 모델을 쓴다.
 
 ## 구조
 
 ```text
-app.py              Streamlit 화면
+app/                Next.js 화면 (page.tsx: 업로드·진행, Dashboard.tsx: 결과)
+lib/run.ts          분석 흐름: 단계마다 /api/py/* 호출 (추출 → 원문 확보 → 쌍별 판정 → 추천 → 버전 비교)
+api/index.py        Vercel Python 함수 (FastAPI). eta 패키지를 감싼 단계별 API
 eta/extract.py      파일 읽기, 섹션·문장·인용·참고문헌, 문장 역할, 근거 공백
 eta/fetch.py        OpenAlex 검색, 오픈 액세스 PDF 다운로드, 캐시
 eta/judge.py        Gemini 판정, 원문 대조, 페이지 찾기
 eta/rules.py        과장 경고 규칙, 모든 지표 계산
 eta/recommend.py    검색어 생성 → OpenAlex 후보 → 순위
 eta/compare.py      두 버전의 문장 짝짓기, 판정 변화
-eta/pipeline.py     전체 흐름, 결과 저장/불러오기
-eta/prompts.py      프롬프트
-scripts/make_samples.py   데모 원고 3판본 생성
-scripts/evaluate.py       평가셋 채점, 데모 결과 저장
-data/samples/       데모 원고 (.docx)
-data/gold.csv       평가셋 정답 초안
-data/results/       저장된 결과 (데모 대비책)
+eta/pipeline.py     한 번에 돌리는 흐름 (평가 스크립트, Streamlit 버전에서 사용)
+streamlit/app.py    Streamlit 대비 버전 (Vercel이 안 될 때)
+scripts/            데모 원고 생성, 평가
+public/samples/     데모 원고 내려받기용
+public/results/     저장된 데모 결과 (화면의 '저장된 결과' 버튼)
 ```
 
 ## 데모 데이터와 평가
@@ -51,23 +57,25 @@ python -m pytest -q                   # 단위 테스트 (가짜 모델 사용, 
 ETA_NETWORK_TESTS=1 python -m pytest -q   # + OpenAlex·arXiv 실제 요청 테스트
 ```
 
-## 배포 (Streamlit Community Cloud)
+## 배포 (Vercel)
 
-1. https://share.streamlit.io 에 GitHub 계정으로 로그인 → **Create app** → **Deploy a public app from GitHub**
-2. Repository `dev-yeinchoi/eta`, Branch `main`, Main file path `app.py`
-3. **Advanced settings → Secrets**에 아래를 붙여 넣는다.
-   ```toml
-   GEMINI_API_KEY = "..."
-   GEMINI_MODEL = "gemini-3.5-flash"
-   OPENALEX_EMAIL = "you@example.com"
-   ```
-4. **Deploy**. 키가 없어도 앱은 뜨고, 왼쪽 '저장된 결과'로 데모 결과를 볼 수 있다.
+1. Vercel 대시보드 → **Add New → Project** → GitHub 저장소 `dev-yeinchoi/eta` 가져오기
+2. Framework Preset은 **Next.js** (자동 인식). Root Directory는 저장소 루트 그대로
+3. **Environment Variables**에 `GEMINI_API_KEY`, `GEMINI_MODEL`(`gemini-3.5-flash`), `OPENALEX_EMAIL`
+4. **Deploy**. `api/index.py`는 Python 함수로 함께 배포된다 (`vercel.json`: 최대 300초, `eta/` 포함)
+
+화면은 `/`, API 문서는 `/api/py/docs`. 키가 없어도 화면은 뜨고 '저장된 결과'는 볼 수 있다.
+
+### 대비: Streamlit Community Cloud
+
+Vercel이 안 될 때 https://share.streamlit.io 에서 같은 저장소로 앱을 만들고 Main file path를 `streamlit/app.py`로 한다. Secrets에 같은 키를 넣는다.
 
 ## 결정 기록
 
 PRD에 없던 결정을 여기에 한 줄씩 남긴다.
 
 - 데모 원고와 정답 초안은 Claude가 실제 공개 논문을 읽고 작성했다. 평가셋은 PRD의 9쌍 대신 v2 10쌍(확인 불가 1쌍 포함) + 버전 비교용 v1 2쌍이다.
+- 배포는 Vercel(Next.js 화면 + Python 함수). 분석을 단계별 요청으로 나눠 함수 실행 시간 제한 안에 끝나게 했고, 서버에 파일이 남지 않으므로 버전 비교의 판정 재사용은 화면이 이전 결과를 들고 있다가 같은 문장이면 그대로 쓰는 방식이다. Streamlit 버전은 대비용으로 남겼다.
 - 기본 모델은 `gemini-3.5-flash`(2026-12 기준 안정판). `GEMINI_MODEL`로 바꿀 수 있다.
 - 원문 대조는 NFKC 정규화 후 소문자 영숫자만 남겨 비교한다. 줄바꿈 하이픈, 합자, 공백 차이를 흡수하기 위해서다.
 - 근거 구절이 2차 인용이면서 모델이 '지지'라고 하면 코드가 '지지 안 함'으로 바꾼다 (PRD: 2차 인용만으로는 지지 불가).

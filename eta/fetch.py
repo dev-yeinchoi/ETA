@@ -22,7 +22,8 @@ TITLE_MATCH_MIN = 85
 
 
 def cache_dir() -> Path:
-    d = Path(os.environ.get("ETA_CACHE_DIR", Path(__file__).resolve().parent.parent / "data" / "cache"))
+    default = Path("/tmp/eta-cache") if os.environ.get("VERCEL") else Path(__file__).resolve().parent.parent / "data" / "cache"
+    d = Path(os.environ.get("ETA_CACHE_DIR", default))
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -181,6 +182,17 @@ def fetch_work(ref: Reference) -> Work:
         return work
     work.pdf_path = str(path)
     return work
+
+
+def ensure_pdf(work: Work) -> Optional[str]:
+    """서버리스에서는 요청마다 다른 인스턴스일 수 있어, PDF가 없으면 다시 내려받는다."""
+    if work.pdf_path and Path(work.pdf_path).exists():
+        return work.pdf_path
+    if not work.pdf_url:
+        return None
+    path = download_pdf(work.pdf_url, work.openalex_id or norm_title(work.title)[:40] or "paper")
+    work.pdf_path = str(path) if path else None
+    return work.pdf_path
 
 
 def fetch_all(refs: list[Reference], keys: list[str]) -> list[Work]:

@@ -1,10 +1,9 @@
-streamlit>=1.40
+# Vercel Python API (api/index.py)
+fastapi>=0.115
+python-multipart>=0.0.9
 pymupdf>=1.24
 python-docx>=1.1
 google-genai>=1.0
 pydantic>=2.7
 requests>=2.32
 rapidfuzz>=3.9
-python-dotenv>=1.0
-pandas>=2.2
-pytest>=8.0
