@@ -1,4 +1,4 @@
-"""3–4단계 확인 기준: 스키마, 원문 대조, 재시도, 재현성, 규칙, 지표 계산."""
+"""3-4단계 확인 기준: 스키마, 원문 대조, 재시도, 재현성, 규칙, 지표 계산."""
 from pathlib import Path
 
 import pymupdf
@@ -133,3 +133,24 @@ def test_metrics_claim_level_not_pair_level():
 def test_sole_support_counts():
     m = compute_metrics(_result([("c1", "a|2020", "support"), ("c2", "a|2020", "support"), ("c2", "b|2020", "support")]))
     assert m["sole_support"] == {"a|2020": 1}
+
+
+def test_abstract_based_judgment_when_no_pdf(tmp_path, monkeypatch):
+    monkeypatch.setenv("ETA_CACHE_DIR", str(tmp_path / "cache"))
+    claim, cit = _claim()
+    abstract = ("We study explanations in AI-assisted decision making with two large online experiments. "
+                "Showing confidence scores helped participants calibrate their trust in the model across cases. "
+                "However, explanations did not improve the accuracy of the human-AI team in either experiment. " * 2)
+    w = Work(ref_key="zhang|2020", status="download_failed", abstract=abstract, title="T")
+    j = judge_pair(claim, cit, w, FakeLLM())
+    assert j.evidence_basis == "abstract" and j.verdict == "support" and j.quote_verified and j.page is None
+    assert j.limitation.startswith("원문을 구하지 못해 초록만으로")
+    j2 = judge_pair(claim, cit, w, FakeLLM(verdict="not_support", quote_mode="empty"), use_cache=False)
+    assert j2.verdict == "unverifiable"          # 초록에 없다고 지지 안 함으로 단정하지 않는다
+
+
+def test_no_long_dash():
+    from eta.judge import no_long_dash
+    em, en = "\u2014", "\u2013"
+    assert no_long_dash(f"설명은 신뢰를 높인다 {em} 다만 표본이 작다") == "설명은 신뢰를 높인다, 다만 표본이 작다"
+    assert em not in no_long_dash(f"a{em}b") and en not in no_long_dash(f"pp. 1{en}5")

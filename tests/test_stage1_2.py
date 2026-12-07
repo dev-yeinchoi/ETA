@@ -1,4 +1,4 @@
-"""1–2단계 확인 기준 (PRD 구현 지침)."""
+"""1-2단계 확인 기준 (PRD 구현 지침)."""
 import os
 from pathlib import Path
 
@@ -155,7 +155,7 @@ def test_headless_reference_list_in_docx(tmp_path):
     d.add_paragraph("Thematic analysis is flexible (Braun and Clarke 2006, 2019).")
     d.add_heading("9 Appendix", level=1)
     d.add_paragraph("Prompt template [1] goes here.")
-    for t in ["Braun, Virginia, and Victoria Clarke. 2006. “Using Thematic Analysis in Psychology.” QRP 3 (2): 77–101.",
+    for t in ["Braun, Virginia, and Victoria Clarke. 2006. “Using Thematic Analysis in Psychology.” QRP 3 (2): 77-101.",
               "Braun, Virginia, and Victoria Clarke. 2019. “Reflecting on Reflexive Thematic Analysis.” QRSEH 11 (4).",
               "Wang, Xuezhi, Jason Wei, et al. 2023. Self-Consistency Improves Chain of Thought Reasoning. https://arxiv.org/abs/2203.11171."]:
         d.add_paragraph(t)

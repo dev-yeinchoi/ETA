@@ -80,7 +80,7 @@ class LLMJudgment(BaseModel):
 
 
 class Judgment(BaseModel):
-    """주장–인용 쌍 하나의 최종 결과."""
+    """주장-인용 쌍 하나의 최종 결과."""
     claim_id: str
     section: str
     claim_text: str
@@ -91,6 +91,7 @@ class Judgment(BaseModel):
     source_version: Optional[str] = None
     retracted: bool = False
     verdict: Verdict
+    evidence_basis: Optional[Literal["fulltext", "abstract"]] = None   # 원문 대조 / 초록 기준
     evidence_quote: str = ""
     evidence_section: Optional[str] = None
     secondary_citation: bool = False

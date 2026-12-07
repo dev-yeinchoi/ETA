@@ -22,9 +22,9 @@ class FakeLLM:
             return [{"openalex_id": i, "why": "관련 연구", "suggested_sentence": "문장 (X, 2020)."} for i in ids[:3]] + \
                    [{"openalex_id": "W0000000", "why": "지어낸 논문", "suggested_sentence": "x"}]
         # 판정
-        source = prompt.rsplit("[인용 논문 원문]", 1)[1]
+        source = re.split(r"\[인용 논문 (?:원문|초록)\]", prompt)[-1]
         body = re.sub(r"\[\[페이지 \d+\]\]", " ", source)
-        sentences = [s.strip().replace("\n", " ") for s in re.split(r"(?<=\.)\s", body) if len(s.strip()) > 60]
+        sentences = [s.strip().replace("\n", " ") for s in re.split(r"(?<=\.)\s", body) if len(s.strip()) > 60] or [body.strip()]
         real = sentences[1] if len(sentences) > 1 else sentences[0]
         mode = self.quote_mode
         if mode == "fake_then_real":

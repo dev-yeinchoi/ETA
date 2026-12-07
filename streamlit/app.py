@@ -1,4 +1,4 @@
-"""ETA — Evidence Trace Assistant (Streamlit 한 페이지). 화면 순서는 PRD '구현 지침 > 화면 순서'를 따른다."""
+"""ETA: Evidence Trace Assistant (Streamlit 한 페이지). 화면 순서는 PRD '구현 지침 > 화면 순서'를 따른다."""
 from __future__ import annotations
 
 import importlib.util
@@ -32,7 +32,7 @@ VERSION_KO = {"arxiv": "arXiv 판본", "publisher": "출판본", "repository": "
 REASON_KO = {"no_citation": "인용 없음", "not_support": "지지 안 함", "unverifiable": "확인 불가", "gap": "근거 공백"}
 HAS_RECOMMEND = importlib.util.find_spec("eta.recommend") is not None
 
-st.set_page_config(page_title="ETA — Evidence Trace Assistant", layout="wide")
+st.set_page_config(page_title="ETA: Evidence Trace Assistant", layout="wide")
 
 
 # ---------------- 공통 ----------------
@@ -114,7 +114,7 @@ def render_metrics(m: dict) -> None:
 
     d = m["verdict_dist"]
     st.markdown(
-        "판정 분포 (주장–인용 쌍 " + str(m["n_pairs"]) + "개): " +
+        "판정 분포 (주장-인용 쌍 " + str(m["n_pairs"]) + "개): " +
         " ".join(f"{pill(v)} {d[v]}" for v in VERDICTS), unsafe_allow_html=True)
 
 
@@ -168,8 +168,8 @@ def render_claims(res: Result) -> None:
     with st.container(border=True):
         is_conf = key in confirmed
         st.markdown(f"{pill(j.verdict, is_conf)} &nbsp; **{j.section}** · {j.claim_id}", unsafe_allow_html=True)
-        st.markdown(f"**주장** — {j.claim_text}")
-        meta = f"**인용** — {j.citation.raw}"
+        st.markdown(f"**주장**: {j.claim_text}")
+        meta = f"**인용**: {j.citation.raw}"
         if j.work_title:
             meta += f" → *{j.work_title}*"
         if j.doi:
@@ -190,16 +190,16 @@ def render_claims(res: Result) -> None:
                 where.append(f"인용 논문의 {j.evidence_section}")
             if j.quote_verified:
                 where.append("원문 대조 통과 ✓")
-            st.caption(" · ".join(where) + " — 페이지는 도구가 구한 판본 기준입니다.")
+            st.caption(" · ".join(where) + " (페이지는 도구가 구한 판본 기준입니다.)")
         warns = [FLAG_KO[f] for f in j.overclaim_flags]
         if j.secondary_citation:
             warns.append("2차 인용 (근거 문장이 인용 논문 자신의 결과가 아니라 다른 문헌을 다시 인용한 문장)")
         for w in warns:
             st.warning(w)
         if j.reason:
-            st.markdown(f"**판정 이유** — {j.reason}")
+            st.markdown(f"**판정 이유**: {j.reason}")
         if j.limitation:
-            st.markdown(f"**한계** — {j.limitation}")
+            st.markdown(f"**한계**: {j.limitation}")
         if j.suggested_sentence:
             st.markdown("**판정에 맞춘 인용문 초안**")
             st.code(j.suggested_sentence, language=None)
@@ -222,7 +222,7 @@ def render_gaps(res: Result) -> None:
     if gaps:
         with st.expander(f"근거 공백 문장 {len(gaps)}개"):
             for s in gaps:
-                st.markdown(f"- **{s.section}** — {s.text}")
+                st.markdown(f"- **{s.section}**, {s.text}")
 
 
 def render_papers(res: Result, m: dict) -> None:
@@ -232,7 +232,7 @@ def render_papers(res: Result, m: dict) -> None:
     for w in res.works:
         rows.append({
             "논문": w.title or w.ref_key, "연도": w.year, "원문": "확보" if w.pdf_path else "확인 불가",
-            "판본": VERSION_KO.get(w.version or "", "—"), "철회": "철회" if w.is_retracted else "",
+            "판본": VERSION_KO.get(w.version or "", ","), "철회": "철회" if w.is_retracted else "",
             "단독 지지 주장 수": m["sole_support"].get(w.ref_key, 0),
             "DOI": f"https://doi.org/{w.doi}" if w.doi else "",
         })
@@ -252,7 +252,7 @@ def render_recommendations(res: Result) -> None:
             for r in cr.recommendations:
                 link = f"https://doi.org/{r.doi}" if r.doi else f"https://openalex.org/{r.openalex_id}"
                 authors = ", ".join(r.authors[:3]) + (" 외" if len(r.authors) > 3 else "")
-                st.markdown(f"**[{r.title}]({link})** — {authors} ({r.year}) · 피인용 {r.cited_by_count}"
+                st.markdown(f"**[{r.title}]({link})**, {authors} ({r.year}) · 피인용 {r.cited_by_count}"
                             + (" · 오픈 액세스" if r.open_access else ""))
                 if r.why:
                     st.markdown(f"추천 이유: {r.why}")
@@ -266,7 +266,7 @@ def render_changes(res: Result) -> None:
     st.subheader("버전 비교")
     st.caption(f"이전 버전: {res.compared_with}. 문장이 그대로인 쌍은 이전 판정을 다시 씁니다.")
     if not res.changes:
-        st.success("판정이 바뀐 주장–인용 쌍이 없습니다.")
+        st.success("판정이 바뀐 주장-인용 쌍이 없습니다.")
         return
     down = [c for c in res.changes if c.direction == "down"]
     st.markdown(f"판정이 내려간 쌍 **{len(down)}개**, 올라간 쌍 **{len(res.changes) - len(down)}개**")
@@ -279,7 +279,7 @@ def render_changes(res: Result) -> None:
 
 def render(res: Result) -> None:
     m = compute_metrics(res)
-    st.subheader(f"결과 — {res.filename}")
+    st.subheader(f"결과, {res.filename}")
     render_lead(res, m)
     render_metrics(m)
     if m["has_citations"]:
@@ -303,13 +303,13 @@ def render(res: Result) -> None:
 
 # ---------------- 페이지 ----------------
 
-st.title("ETA — Evidence Trace Assistant")
+st.title("ETA: Evidence Trace Assistant")
 st.caption("내 논문 파일 하나로, 인용이 지금의 주장을 원문으로 뒷받침하는지 확인합니다.")
 
 with st.sidebar:
     st.header("설정")
     _llm = get_llm()
-    st.markdown((f"✅ 판정 모델 `{_llm.model}`" if _llm else "⚠️ 판정 모델 키 없음 — 저장된 결과만 볼 수 있습니다"))
+    st.markdown((f"✅ 판정 모델 `{_llm.model}`" if _llm else "⚠️ 판정 모델 키 없음, 저장된 결과만 볼 수 있습니다"))
     st.header("저장된 결과")
     saved = list_saved_results()
     if saved:

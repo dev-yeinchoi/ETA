@@ -1,121 +1,166 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 import Dashboard from "./Dashboard";
-import { analyze, health, type Health } from "@/lib/run";
+import { analyze, health, type Health, type Step } from "@/lib/run";
 import type { Result } from "@/lib/types";
 
-type Saved = { file: string; label: string };
+const STEPS: { key: Step; label: string }[] = [
+  { key: "extract", label: "원고 읽기" },
+  { key: "fetch", label: "인용 논문 원문 찾기" },
+  { key: "judge", label: "주장과 근거 대조" },
+  { key: "recommend", label: "보강할 논문 찾기" },
+];
+const ACCEPT = ".pdf,.docx";
+
+function okFile(f: File | undefined | null): f is File {
+  return !!f && /\.(pdf|docx)$/i.test(f.name);
+}
+
+function DropZone({ file, onFile, small, title, hint }: {
+  file: File | null; onFile: (f: File) => void; small?: boolean; title: string; hint: string;
+}) {
+  const [over, setOver] = useState(false);
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setOver(false);
+    const f = e.dataTransfer.files?.[0];
+    if (okFile(f)) onFile(f);
+  };
+  return (
+    <label className={`drop${small ? " small" : ""}${over ? " over" : ""}${file ? " has" : ""}`}
+      onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={onDrop}>
+      {!small && <div className="ic">{file ? "📄" : "⬆"}</div>}
+      <div className="t">{file ? file.name : title}</div>
+      <div className="s">{file ? "다른 파일로 바꾸려면 클릭하세요" : hint}</div>
+      <input type="file" accept={ACCEPT} onChange={(e) => { const f = e.target.files?.[0]; if (okFile(f)) onFile(f); }} />
+    </label>
+  );
+}
 
 export default function Home() {
   const [file, setFile] = useState<File | null>(null);
   const [prevFile, setPrevFile] = useState<File | null>(null);
+  const [showPrev, setShowPrev] = useState(false);
   const [recommend, setRecommend] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [step, setStep] = useState<{ text: string; frac: number } | null>(null);
+  const [running, setRunning] = useState(false);
+  const [stage, setStage] = useState<{ step: Step; text: string; frac: number; prev: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [api, setApi] = useState<Health | null | undefined>(undefined);
-  const [saved, setSaved] = useState<Saved[]>([]);
+  const started = useRef(0);
 
+  useEffect(() => { health().then(setApi); }, []);
   useEffect(() => {
-    health().then(setApi);
-    fetch("/results/index.json").then((r) => (r.ok ? r.json() : [])).then(setSaved).catch(() => setSaved([]));
+    // 개발 중 화면 확인용: 저장한 결과를 바로 띄운다 (배포 빌드에는 들어가지 않음)
+    if (process.env.NODE_ENV === "development") (window as unknown as { __etaLoad: (r: Result) => void }).__etaLoad = setResult;
   }, []);
 
   async function run() {
     if (!file) return;
-    setBusy(true);
+    setRunning(true);
     setError(null);
-    setResult(null);
+    started.current = Date.now();
     try {
       let previous: Result | null = null;
       if (prevFile) {
-        previous = await analyze(prevFile, { recommend: false }, (t, d, n) => setStep({ text: `[이전 버전] ${t}`, frac: n ? d / n : 0 }));
+        previous = await analyze(prevFile, { recommend: false },
+          (t, d, n, s) => setStage({ step: s ?? "extract", text: t, frac: n ? d / n : 0, prev: true }));
       }
-      const res = await analyze(file, { recommend, previous }, (t, d, n) => setStep({ text: t, frac: n ? d / n : 0 }));
+      const res = await analyze(file, { recommend, previous },
+        (t, d, n, s) => setStage({ step: s ?? "extract", text: t, frac: n ? d / n : 0, prev: false }));
       setResult(res);
+      window.scrollTo({ top: 0 });
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(false);
-      setStep(null);
+      setRunning(false);
+      setStage(null);
     }
   }
 
-  async function loadSaved(f: string) {
+  function reset() {
+    setResult(null);
+    setFile(null);
+    setPrevFile(null);
+    setShowPrev(false);
     setError(null);
-    const r = await fetch(`/results/${f}`);
-    if (r.ok) setResult(await r.json());
-    else setError("저장된 결과를 불러오지 못했습니다.");
   }
 
-  async function loadJson(f: File) {
-    try {
-      setResult(JSON.parse(await f.text()));
-      setError(null);
-    } catch {
-      setError("결과 JSON 파일을 읽지 못했습니다.");
-    }
+  function download() {
+    if (!result) return;
+    const blob = new Blob([JSON.stringify(result, null, 1)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = result.filename.replace(/\.[^.]+$/, "") + ".eta.json";
+    a.click();
   }
+
+  const status = api === undefined ? null : api === null
+    ? <span className="chip-status bad">분석 서버 연결 안 됨</span>
+    : api.llm ? <span className="chip-status">판정 모델 {api.model}</span>
+      : <span className="chip-status bad">{api.provider} API 키 없음</span>;
+
+  const stepIndex = stage ? STEPS.findIndex((s) => s.key === stage.step) : -1;
 
   return (
-    <main className="wrap">
-      <header className="top">
-        <div>
-          <h1>ETA — Evidence Trace Assistant</h1>
-          <p>내 논문 파일 하나로, 인용이 지금의 주장을 원문으로 뒷받침하는지 확인합니다.</p>
-        </div>
-        <div className="status">
-          {api === undefined ? "서버 확인 중…" : api === null ? "⚠️ 분석 서버에 연결하지 못했습니다" :
-            api.llm ? <>✅ 판정 모델 <code>{api.model}</code></> : `⚠️ ${api.provider} API 키 없음 — 저장된 결과만 볼 수 있습니다`}
-        </div>
-      </header>
-
-      <section className="card">
-        <div className="grid2">
-          <label className="drop">
-            <div className="t">내 논문 파일</div>
-            <div className="s">{file ? file.name : "PDF 또는 Word(.docx)를 고르세요"}</div>
-            <input type="file" accept=".pdf,.docx" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-          </label>
-          <label className="drop">
-            <div className="t">이전 버전과 비교 (선택)</div>
-            <div className="s">{prevFile ? prevFile.name : "수정 전 파일을 올리면 판정이 바뀐 인용을 보여줍니다"}</div>
-            <input type="file" accept=".pdf,.docx" onChange={(e) => setPrevFile(e.target.files?.[0] ?? null)} />
-          </label>
-        </div>
-        <div className="row" style={{ marginTop: 14 }}>
-          <button className="primary" disabled={!file || busy || !api?.llm} onClick={run}>{busy ? "분석 중…" : "분석 시작"}</button>
-          <label className="small"><input type="checkbox" checked={recommend} onChange={(e) => setRecommend(e.target.checked)} /> 추천 논문 찾기</label>
-          {(file || prevFile) && !busy && <button onClick={() => { setFile(null); setPrevFile(null); }}>파일 지우기</button>}
-        </div>
-        {step && (
-          <div style={{ marginTop: 12 }}>
-            <div className="small">{step.text}</div>
-            <div className="progress"><div style={{ width: `${Math.round(step.frac * 100)}%` }} /></div>
+    <>
+      <div className="topbar">
+        <div className="in">
+          <div className="brand">ETA<small>내 논문의 인용이 주장을 뒷받침하는지 확인합니다</small></div>
+          <div className="file">
+            {result && <span className="fname" title={result.filename}>{result.filename}</span>}
+            {result && <button className="btn sm" onClick={download}>결과 내려받기</button>}
+            {result && <button className="btn sm primary" onClick={reset}>다른 논문 분석</button>}
+            {status}
           </div>
-        )}
-        {error && <div className="error">{error}</div>}
-        <p className="muted small" style={{ marginBottom: 0 }}>
-          데모 원고:{" "}
-          <a href="/samples/draft_v1.docx">수정 전</a> · <a href="/samples/draft_v2.docx">수정 후</a> ·{" "}
-          <a href="/samples/draft_nocite.docx">인용 없는 판본</a>
-        </p>
-      </section>
-
-      <section className="card">
-        <div className="row">
-          <b>저장된 결과</b>
-          {saved.length === 0 && <span className="muted small">아직 없음</span>}
-          {saved.map((s) => <button key={s.file} onClick={() => loadSaved(s.file)}>{s.label}</button>)}
-          <label className="small" style={{ marginLeft: "auto" }}>
-            결과 JSON 열기 <input type="file" accept=".json" onChange={(e) => e.target.files?.[0] && loadJson(e.target.files[0])} />
-          </label>
         </div>
-      </section>
+      </div>
 
-      {result && <Dashboard result={result} onChange={setResult} />}
-    </main>
+      <main className="wrap">
+        {!result && !running && (
+          <section className="hero">
+            <h1>내 논문을 올려 주세요</h1>
+            <p className="sub">인용마다 원문을 찾아 주장을 뒷받침하는지 판정하고, 근거가 약한 주장에는 논문을 추천합니다.</p>
+            <DropZone file={file} onFile={setFile} title="논문 파일을 끌어다 놓거나 클릭해서 고르세요" hint="PDF 또는 Word(.docx)" />
+            {showPrev && (
+              <DropZone small file={prevFile} onFile={setPrevFile} title="이전 버전 파일" hint="고친 문장에서 판정이 어떻게 바뀌었는지 보여줍니다" />
+            )}
+            <div className="opts">
+              {!showPrev
+                ? <button className="linkbtn" onClick={() => setShowPrev(true)}>+ 이전 버전과 비교하기</button>
+                : <button className="linkbtn" onClick={() => { setShowPrev(false); setPrevFile(null); }}>이전 버전 비교 빼기</button>}
+              <label><input type="checkbox" checked={recommend} onChange={(e) => setRecommend(e.target.checked)} /> 보강할 논문 추천받기</label>
+            </div>
+            <div className="go">
+              <button className="btn primary" disabled={!file || !api?.llm} onClick={run}>분석 시작</button>
+            </div>
+            {error && <div className="error">{error}</div>}
+          </section>
+        )}
+
+        {running && (
+          <section className="progress-card">
+            <h2>{stage?.prev ? "이전 버전을 먼저 읽고 있어요" : "분석하고 있어요"}</h2>
+            <div className="meta">논문 길이와 인용 수에 따라 1분에서 5분 정도 걸립니다.</div>
+            <ul className="steps">
+              {STEPS.filter((s) => recommend || s.key !== "recommend").map((s, i) => {
+                const cls = stage?.prev ? "" : i < stepIndex ? "done" : i === stepIndex ? "now" : "";
+                return (
+                  <li key={s.key} className={cls}>
+                    <span className="dot">{cls === "done" ? "✓" : ""}</span>
+                    {s.label}
+                    {cls === "now" && stage && <span className="meta" style={{ marginLeft: "auto", marginTop: 0 }}>{stage.text.replace(/^.*?(\d+\/\d+)$/, "$1")}</span>}
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="bar"><div style={{ width: `${Math.round(((stage?.prev ? 0 : Math.max(stepIndex, 0)) + (stage?.frac ?? 0)) / (recommend ? 4 : 3) * 100)}%` }} /></div>
+          </section>
+        )}
+
+        {result && <Dashboard result={result} onChange={setResult} />}
+      </main>
+    </>
   );
 }

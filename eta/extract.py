@@ -26,7 +26,7 @@ PAREN_PART = re.compile(
 NARRATIVE = re.compile(
     rf"({_SURNAME})(?:\s+(?:et\s+al\.?|(?:&|and)\s+{_SURNAME}))?\s*\((\d{{4}})[a-z]?\)"
 )
-NUM_GROUP = re.compile(r"\[(\s*\d{1,3}(?:\s*[-–,]\s*\d{1,3})*\s*)\]")
+NUM_GROUP = re.compile(r"\[(\s*\d{1,3}(?:\s*[-\u2013,]\s*\d{1,3})*\s*)\]")
 NUM_REF_START = re.compile(r"^\s*(?:\[(\d{1,3})\]|(\d{1,3})\.\s)")
 ANY_YEAR = re.compile(r"\b(19[5-9]\d|20[0-4]\d)[a-z]?\b")
 QUOTED_TITLE = re.compile(r"[“\"]([^”\"]{8,})[”\"]")
@@ -123,7 +123,7 @@ def _join_lines(lines: list[str]) -> str:
     return text
 
 
-PAGE_NUMBER = re.compile(r"^[-–\s]*\d{1,4}[-–\s]*$")
+PAGE_NUMBER = re.compile(r"^[-\u2013\s]*\d{1,4}[-\u2013\s]*$")
 
 
 def _pdf_page_blocks(page) -> list[dict]:
@@ -204,7 +204,7 @@ def _read_pdf(p: Path) -> list[tuple[str, str]]:
             # 앞 문단이 문장 중간에서 끝났으면(단·쪽이 바뀌어도) 그대로 잇는다.
             # 문장이 끝났다면 같은 단에서 줄 간격만큼 붙어 있고 들여쓰기가 없을 때만 같은 문단이다.
             line_h = (b["y1"] - b["y0"]) / max(len(b["lines"]), 1)
-            ended = bool(re.search(r"[.!?](\s*\[[\d,\s\-–]+\])?\.?$", para[-1].strip())) if para else True
+            ended = bool(re.search(r"[.!?](\s*\[[\d,\s\-\u2013]+\])?\.?$", para[-1].strip())) if para else True
             close = (prev is not None and b["col"] == prev["col"] and 0 <= b["y0"] - prev["y1"] < 0.8 * line_h
                      and b["x0"] <= prev["x0"] + 3)
             same_para = bool(para) and prev is not None and (not ended or close)
@@ -251,7 +251,7 @@ def find_citations(sentence: str) -> list[InTextCitation]:
     # 번호식 인용: [1], [4, 5], [6-8]
     for m in NUM_GROUP.finditer(sentence):
         for part in re.split(r"\s*,\s*", m.group(1).strip()):
-            rng = re.match(r"(\d+)\s*[-–]\s*(\d+)$", part)
+            rng = re.match(r"(\d+)\s*[-\u2013]\s*(\d+)$", part)
             nums = range(int(rng.group(1)), int(rng.group(2)) + 1) if rng else [int(part)] if part.isdigit() else []
             for n in nums:
                 if 0 < n < 500:

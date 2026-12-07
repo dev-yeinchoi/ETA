@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from .fetch import abstract_from_index, get_json
 from .llm import JSONModel
 from .prompts import QUERY_PROMPT, RANK_PROMPT
+from .judge import no_long_dash
 from .rules import recommend_targets
 
 MIN_CLAIM_CHARS = 20   # 이보다 짧은 문장(조각)에는 추천을 만들지 않는다
@@ -83,7 +84,7 @@ def recommend_for_claim(claim: str, llm: JSONModel, exclude_dois: set[str]) -> l
     for p in picks:
         w = by_id.get(_short_id(p.openalex_id))
         if w is not None and all(r.openalex_id != _short_id(w["id"]) for r in recs):
-            recs.append(_to_rec(w, p.why, p.suggested_sentence))
+            recs.append(_to_rec(w, no_long_dash(p.why), no_long_dash(p.suggested_sentence)))
     return recs[:3]
 
 
