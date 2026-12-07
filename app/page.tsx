@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import Dashboard from "./Dashboard";
+import Dashboard, { Badge } from "./Dashboard";
 import { deleteHistory, listHistory, loadHistory, saveHistory, type HistoryItem } from "@/lib/history";
 import { downloadReport } from "@/lib/report";
-import { analyze, health, metrics, type Health, type Step } from "@/lib/run";
-import type { Result } from "@/lib/types";
+import { analyze, health, metrics, type FeedEvent, type Health, type Step } from "@/lib/run";
+import { STATUS_KO, VERDICTS, VERDICT_KO, type Result, type Verdict } from "@/lib/types";
 
 const STEPS: { key: Step; label: string }[] = [
   { key: "extract", label: "원고 읽기" },
@@ -37,6 +37,51 @@ function DropZone({ file, onFile }: { file: File | null; onFile: (f: File) => vo
   );
 }
 
+type FeedItem = FeedEvent & { n: number };
+
+function LiveFeed({ items }: { items: FeedItem[] }) {
+  const js = items.filter((e): e is Extract<FeedItem, { kind: "judgment" }> => e.kind === "judgment");
+  const ws = items.filter((e): e is Extract<FeedItem, { kind: "work" }> => e.kind === "work");
+  const counts: Record<Verdict, number> = { support: 0, partial: 0, not_support: 0, unverifiable: 0 };
+  js.forEach((e) => counts[e.judgment.verdict]++);
+  const recent = [...items].reverse().slice(0, 6);
+  const withPdf = ws.filter((e) => e.work.status === "ok").length;
+  return (
+    <div className="feed">
+      <div className="feed-tally">
+        {js.length > 0 ? (
+          <>
+            <div className="distbar" style={{ marginTop: 0 }}>
+              {VERDICTS.filter((v) => counts[v]).map((v) => (
+                <div key={v} style={{ width: `${(100 * counts[v]) / js.length}%`, background: `var(--${v})` }} />
+              ))}
+            </div>
+            <div className="legend">
+              {VERDICTS.map((v) => <span key={v}><i style={{ background: `var(--${v})` }} />{VERDICT_KO[v]} <b>{counts[v]}</b></span>)}
+            </div>
+          </>
+        ) : (
+          <div className="meta" style={{ marginTop: 0 }}>원문을 찾은 논문 <b>{withPdf}</b> / {ws.length}편</div>
+        )}
+      </div>
+      <ul className="feed-list">
+        {recent.map((e) => e.kind === "judgment" ? (
+          <li key={e.n} className="feed-item">
+            <div className="fh"><Badge v={e.judgment.verdict} /><span className="cit">{e.judgment.citation.raw}</span></div>
+            <div className="fc">{e.judgment.claim_text}</div>
+            {e.judgment.evidence_quote && <div className="fq">&ldquo;{e.judgment.evidence_quote}&rdquo;{e.judgment.page ? <span className="meta"> {e.judgment.page}쪽</span> : null}</div>}
+          </li>
+        ) : (
+          <li key={e.n} className="feed-item work">
+            <span className={`badge outline${e.work.status === "ok" ? " good" : ""}`}>{STATUS_KO[e.work.status] ?? e.work.status}</span>
+            <span className="fw">{(e.work.title || e.work.ref_key).replace(/\s*[\u2014\u2013]\s*/g, ": ")}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 const fmtDate = (iso: string) => new Date(iso).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export default function Home() {
@@ -51,6 +96,7 @@ export default function Home() {
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [api, setApi] = useState<Health | null | undefined>(undefined);
   const [busyReport, setBusyReport] = useState(false);
+  const [feed, setFeed] = useState<FeedItem[]>([]);
   const skipSave = useRef(false);
 
   useEffect(() => { health().then(setApi); setHistory(listHistory()); }, []);
@@ -78,8 +124,11 @@ export default function Home() {
     if (!file) return;
     setRunning(true);
     setError(null);
+    setFeed([]);
+    let n = 0;
+    const onFeed = (e: FeedEvent) => { const item = { ...e, n: n++ }; setFeed((f) => [...f, item]); };
     try {
-      const res = await analyze(file, { recommend }, (t, d, n, s) => setStage({ step: s ?? "extract", text: t, frac: n ? d / n : 0 }));
+      const res = await analyze(file, { recommend, onFeed }, (t, d, n, s) => setStage({ step: s ?? "extract", text: t, frac: n ? d / n : 0 }));
       const id = saveHistory(res);
       skipSave.current = true;
       setHistoryId(id);
@@ -170,7 +219,7 @@ export default function Home() {
         )}
 
         {running && (
-          <section className="progress-card">
+          <section className={`progress-card${feed.length ? " wide" : ""}`}>
             <h2>분석하고 있어요</h2>
             <div className="meta">논문 길이와 인용 수에 따라 1분에서 5분 정도 걸립니다.</div>
             <ul className="steps">
@@ -187,6 +236,7 @@ export default function Home() {
               })}
             </ul>
             <div className="bar"><div style={{ width: `${Math.round(((Math.max(stepIndex, 0) + (stage?.frac ?? 0)) / steps.length) * 100)}%` }} /></div>
+            {feed.length > 0 && <LiveFeed items={feed} />}
           </section>
         )}
 
